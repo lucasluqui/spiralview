@@ -1,20 +1,19 @@
 package com.lucasluqui.silverweave.ui;
 
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.Point;
-import java.awt.Window;
+import java.awt.Rectangle;
 import java.awt.geom.RoundRectangle2D;
 
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
+import javax.swing.JLayeredPane;
 import javax.swing.JPanel;
-import javax.swing.JWindow;
+import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
@@ -42,38 +41,85 @@ public final class Toast
    */
   public static void show (Component anchor, String message, Glyph glyph, boolean below)
   {
-    Window owner = SwingUtilities.getWindowAncestor(anchor);
-    if (owner == null || !anchor.isShowing()) {
+    // one at a time: a new message replaces the last
+    dismiss();
+
+    ViewOverlays layer = ViewOverlays.layerOf(anchor);
+    if (layer != null) {
+      layer.toast(anchor, message, glyph, below);
       return;
     }
-    // belong to the application window even for anchors in the overlays, which are in small
-    // windows of their own: a window owned by one of those can't be see-through
-    while (owner.getOwner() != null) {
-      owner = owner.getOwner();
-    }
-    // one at a time: a new message replaces the last
-    if (_current != null) {
-      _current.dispose();
-    }
 
-    JWindow window = new JWindow(owner);
-    window.setFocusableWindowState(false);
-    boolean translucent = Overlay.isTranslucencySupported(owner);
-    if (translucent) {
-      window.setBackground(new Color(0, 0, 0, 0));
+    JRootPane root = SwingUtilities.getRootPane(anchor);
+    if (root == null || !anchor.isShowing()) {
+      return;
     }
+    JLayeredPane layered = root.getLayeredPane();
+    JPanel pill = createPill(message, glyph);
+    Dimension size = pill.getPreferredSize();
+
+    Rectangle bounds = SwingUtilities.convertRectangle(anchor.getParent(), anchor.getBounds(),
+      layered);
+    // keep within the window, as the anchor may sit right at its edge
+    int x = bounds.x + (bounds.width - size.width) / 2;
+    x = Math.max(GAP, Math.min(x, layered.getWidth() - size.width - GAP));
+    int y = below ? bounds.y + bounds.height + GAP - MARGIN : bounds.y - size.height - GAP + MARGIN;
+    Rectangle placed = new Rectangle(x, y, size.width, size.height);
+    // and clear of the 3D views, which (being native) would cut it off
+    for (ViewOverlays view : ViewOverlays.layersIn(SwingUtilities.getWindowAncestor(anchor))) {
+      Component canvas = view.getView();
+      if (!canvas.isShowing()) {
+        continue;
+      }
+      Rectangle area = SwingUtilities.convertRectangle(canvas.getParent(), canvas.getBounds(),
+        layered);
+      if (placed.intersects(area)) {
+        placed.x = bounds.getCenterX() >= area.getCenterX() ?
+          area.x + area.width : area.x - placed.width;
+      }
+    }
+    pill.setBounds(placed);
+    layered.add(pill, JLayeredPane.POPUP_LAYER);
+    layered.repaint(placed);
+    _current = pill;
+
+    Timer timer = new Timer(DURATION, e -> {
+      if (_current == pill) {
+        dismiss();
+      }
+    });
+    timer.setRepeats(false);
+    timer.start();
+  }
+
+  /**
+   * Takes down the message shown in the window's layered pane, if any.
+   */
+  protected static void dismiss ()
+  {
+    if (_current == null) {
+      return;
+    }
+    java.awt.Container parent = _current.getParent();
+    if (parent != null) {
+      Rectangle bounds = _current.getBounds();
+      parent.remove(_current);
+      parent.repaint(bounds.x, bounds.y, bounds.width, bounds.height);
+    }
+    _current = null;
+  }
+
+  /**
+   * Creates the rounded message with its transparent margin.
+   */
+  protected static JPanel createPill (String message, Glyph glyph)
+  {
     JPanel surface = new JPanel(new BorderLayout()) {
       @Override protected void paintComponent (Graphics g) {
         Graphics2D g2 = Theme.smooth(g);
-        if (!translucent) {
-          // whatever of the margin the window shape leaves shows as part of the pill
-          g2.setColor(Theme.BACKGROUND);
-          g2.fillRect(0, 0, getWidth(), getHeight());
-        }
-        // keep clear of the window edges, which lose a pixel to rounding on scaled displays
         float w = getWidth() - MARGIN * 2 - 1, h = getHeight() - MARGIN * 2 - 1;
         RoundRectangle2D pill = new RoundRectangle2D.Float(MARGIN + 0.5f, MARGIN + 0.5f, w, h, h, h);
-        g2.setColor(translucent ? Theme.OVERLAY : Theme.BACKGROUND);
+        g2.setColor(Theme.OVERLAY);
         g2.fill(pill);
         g2.setColor(Theme.BORDER);
         g2.draw(pill);
@@ -89,34 +135,7 @@ public final class Toast
     label.setForeground(Theme.TEXT);
     label.setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
     surface.add(label, BorderLayout.CENTER);
-    window.setContentPane(surface);
-    window.pack();
-    if (!translucent) {
-      float h = window.getHeight() - MARGIN * 2;
-      Overlay.clip(window, new RoundRectangle2D.Float(MARGIN, MARGIN,
-        window.getWidth() - MARGIN * 2, h, h, h));
-    }
-
-    Point origin = anchor.getLocationOnScreen();
-    Dimension size = window.getSize();
-    // keep within the application window, as the anchor may sit right at its edge
-    Point corner = owner.getLocationOnScreen();
-    int x = origin.x + (anchor.getWidth() - size.width) / 2;
-    x = Math.max(corner.x + GAP, Math.min(x, corner.x + owner.getWidth() - size.width - GAP));
-    int y = below ? origin.y + anchor.getHeight() + GAP - MARGIN :
-      origin.y - size.height - GAP + MARGIN;
-    window.setLocation(x, y);
-    window.setVisible(true);
-    _current = window;
-
-    Timer timer = new Timer(DURATION, e -> {
-      window.dispose();
-      if (_current == window) {
-        _current = null;
-      }
-    });
-    timer.setRepeats(false);
-    timer.start();
+    return surface;
   }
 
   /** How long a message stays up, in milliseconds. */
@@ -125,10 +144,11 @@ public final class Toast
   /** The space between a message and the component it's about. */
   protected static final int GAP = 6;
 
-  /** The transparent space kept around the message inside its window. */
+  /** The transparent space kept around the message. */
   protected static final int MARGIN = 3;
 
-  protected static JWindow _current;
+  /** The message up in a window's layered pane, if any. */
+  protected static JPanel _current;
 
   private Toast () { }
 }

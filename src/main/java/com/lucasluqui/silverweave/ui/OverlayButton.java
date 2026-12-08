@@ -127,12 +127,17 @@ public class OverlayButton extends JComponent
    */
   protected void syncHover ()
   {
-    PointerInfo pointer = isShowing() ? MouseInfo.getPointerInfo() : null;
     boolean hover = false;
-    if (pointer != null) {
-      Point point = pointer.getLocation();
-      SwingUtilities.convertPointFromScreen(point, this);
-      hover = contains(point);
+    if (ViewOverlays.layerOf(this) != null) {
+      // in a panel over the view, which isn't on screen as far as Swing knows
+      hover = ViewOverlays.isPointerOver(this);
+    } else {
+      PointerInfo pointer = isShowing() ? MouseInfo.getPointerInfo() : null;
+      if (pointer != null) {
+        Point point = pointer.getLocation();
+        SwingUtilities.convertPointFromScreen(point, this);
+        hover = contains(point);
+      }
     }
     if (hover != _hover) {
       _hover = hover;

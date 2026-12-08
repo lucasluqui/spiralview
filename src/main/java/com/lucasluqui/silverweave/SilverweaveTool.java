@@ -12,6 +12,8 @@ import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
 import java.io.File;
@@ -93,6 +95,7 @@ import com.lucasluqui.silverweave.ui.SidebarPanel;
 import com.lucasluqui.silverweave.ui.Theme;
 import com.lucasluqui.silverweave.ui.Toast;
 import com.lucasluqui.silverweave.ui.ViewControls;
+import com.lucasluqui.silverweave.ui.ViewOverlays;
 import com.lucasluqui.spiralview.ViewKL;
 import com.lucasluqui.util.ImageUtil;
 
@@ -514,6 +517,19 @@ public class SilverweaveTool extends ModelTool
     // the camera only orbits (left drag) and zooms (wheel); panning is disabled
     OrbitCameraHandler camhand = new OrbitCameraHandler(this);
     new MouseOrbiter(camhand) {
+      @Override public void mouseDragged (MouseEvent event) {
+        // not while dragging on the panels over the view
+        if (_overlays != null && _overlays.captures(event)) {
+          mouseMoved(event);
+        } else {
+          super.mouseDragged(event);
+        }
+      }
+      @Override public void mouseWheelMoved (MouseWheelEvent event) {
+        if (_overlays == null || !_overlays.captures(event)) {
+          super.mouseWheelMoved(event);
+        }
+      }
       @Override protected void mouseDragged (int x, int y, boolean orbit, boolean zoom, boolean pan) {
         super.mouseDragged(x, y, orbit, false, false);
       }
@@ -553,7 +569,8 @@ public class SilverweaveTool extends ModelTool
     OrbitCameraHandler camhand = (OrbitCameraHandler)_camhand;
     camhand.getCoords().elevation = START_ELEVATION;
     _defaultCoords = new SphereCoords(camhand.getCoords());
-    _viewControls = new ViewControls(_frame, _canvas, new ViewControls.Camera() {
+    _overlays = new ViewOverlays(this, _canvas);
+    _viewControls = new ViewControls(_overlays, new ViewControls.Camera() {
       @Override public void rotate (float radians) {
         _easeAzimuth += radians;
       }
@@ -571,7 +588,7 @@ public class SilverweaveTool extends ModelTool
     _loadoutName = createLoadoutName();
     _saved.addChangeListener(this::updateLoadoutName);
     _animator = new KnightAnimator();
-    _animations = new AnimationPanel(_frame, _canvas, _animator::setUserAnimation);
+    _animations = new AnimationPanel(_overlays, _animator::setUserAnimation);
     _animations.setCollapsed(_prefs.getBoolean("animationsCollapsed", true));
     _animations.setCollapseListener(collapsed -> _prefs.putBoolean("animationsCollapsed", collapsed));
     _animations.show();
@@ -680,7 +697,7 @@ public class SilverweaveTool extends ModelTool
     label.setFont(Theme.font(12f, Font.PLAIN));
     label.setForeground(Theme.TEXT);
     label.setBorder(BorderFactory.createEmptyBorder(6, 14, 6, 14));
-    Overlay indicator = new Overlay(_frame, _canvas, Overlay.Anchor.BOTTOM_CENTER, label, 0);
+    Overlay indicator = new Overlay(_overlays, Overlay.Anchor.BOTTOM_CENTER, label, 0);
     indicator.stackOn(_viewControls.getOverlay());
     return new ActivityCycler(activity -> {
       if (activity == null) {
@@ -704,7 +721,7 @@ public class SilverweaveTool extends ModelTool
     _loadoutNameLabel.setFont(Theme.font(14f, Font.BOLD));
     _loadoutNameLabel.setForeground(Theme.TEXT);
     _loadoutNameLabel.setBorder(BorderFactory.createEmptyBorder(6, 14, 6, 14));
-    Overlay overlay = new Overlay(_frame, _canvas, Overlay.Anchor.TOP_CENTER, _loadoutNameLabel, 0);
+    Overlay overlay = new Overlay(_overlays, Overlay.Anchor.TOP_CENTER, _loadoutNameLabel, 0);
     overlay.stackOn(_actionBar);
     return overlay;
   }
@@ -777,7 +794,7 @@ public class SilverweaveTool extends ModelTool
       button.setEnabled(false);
       bar.add(button);
     }
-    return new Overlay(_frame, _canvas, Overlay.Anchor.TOP_CENTER, bar, 0);
+    return new Overlay(_overlays, Overlay.Anchor.TOP_CENTER, bar, 0);
   }
 
   /**
@@ -1021,6 +1038,16 @@ public class SilverweaveTool extends ModelTool
   }
 
   @Override
+  protected void compositeView ()
+  {
+    super.compositeView();
+    // the panels over the view are drawn into it, but stay out of snapshots
+    if (_overlays != null && !_snapshotSceneOnly) {
+      _overlays.composite();
+    }
+  }
+
+  @Override
   protected void updateView (float elapsed)
   {
     _frameLimiter.frameStarted();
@@ -1170,6 +1197,9 @@ public class SilverweaveTool extends ModelTool
 
   /** How quickly the camera catches up with the view controls: the higher, the snappier. */
   protected static final float CAMERA_EASING = 14f;
+
+  /** The layer the panels over the view are drawn in. */
+  protected ViewOverlays _overlays;
 
   /** Rotate and zoom buttons over the view. */
   protected ViewControls _viewControls;

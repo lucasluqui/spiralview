@@ -55,6 +55,7 @@ import com.lucasluqui.silverweave.ui.Glyph;
 import com.lucasluqui.silverweave.ui.LoadingScreen;
 import com.lucasluqui.silverweave.ui.Overlay;
 import com.lucasluqui.silverweave.ui.OverlayButton;
+import com.lucasluqui.silverweave.ui.ViewOverlays;
 import com.lucasluqui.silverweave.ui.Theme;
 import com.lucasluqui.spiralview.ViewKL;
 import com.lucasluqui.util.ImageUtil;
@@ -196,7 +197,11 @@ public class KnightTester extends TudeyTool
     _musicButton.setPreferredSize(_musicButton.getPreferredSize());
     bar.add(_musicButton);
     setMusicMuted(_prefs.getBoolean("musicMuted", false));
-    new Overlay(_frame, _canvas, Overlay.Anchor.TOP_CENTER, bar, 0).show();
+    _overlays = new ViewOverlays(this, _canvas);
+    if (_canvasRoot instanceof CameraRoot) {
+      ((CameraRoot)_canvasRoot).setOverlays(_overlays);
+    }
+    new Overlay(_overlays, Overlay.Anchor.TOP_CENTER, bar, 0).show();
     addMouseCamera();
 
     // the loading screen comes down once the knight is in the level
@@ -225,6 +230,16 @@ public class KnightTester extends TudeyTool
   {
     _frameLimiter.frameStarted();
     super.updateView(elapsed);
+  }
+
+  @Override
+  protected void compositeView ()
+  {
+    super.compositeView();
+    // the panels over the view are drawn into it
+    if (_overlays != null) {
+      _overlays.composite();
+    }
   }
 
   @Override
@@ -306,7 +321,7 @@ public class KnightTester extends TudeyTool
         int dx = e.getX() - _lastX, dy = e.getY() - _lastY;
         _lastX = e.getX();
         _lastY = e.getY();
-        OrbitCameraHandler camhand = movableCamera(e);
+        OrbitCameraHandler camhand = _overlays.captures(e) ? null : movableCamera(e);
         if (camhand == null) {
           return;
         }
@@ -318,7 +333,7 @@ public class KnightTester extends TudeyTool
         camhand.updatePosition();
       }
       @Override public void mouseWheelMoved (MouseWheelEvent e) {
-        OrbitCameraHandler camhand = movableCamera(e);
+        OrbitCameraHandler camhand = _overlays.captures(e) ? null : movableCamera(e);
         if (camhand != null) {
           camhand.zoom((float)e.getPreciseWheelRotation() * UNITS_PER_CLICK);
           camhand.updatePosition();
@@ -480,9 +495,20 @@ public class KnightTester extends TudeyTool
       _glCanvas = canvas;
     }
 
+    /**
+     * Sets the layer of panels over the view, whose mouse events the level doesn't get.
+     */
+    public void setOverlays (ViewOverlays overlays)
+    {
+      _overlays = overlays;
+    }
+
     @Override
     public void mousePressed (MouseEvent e)
     {
+      if (onOverlays(e)) {
+        return;
+      }
       if (e.isControlDown()) {
         _ignored.add(e.getButton());
         return;
@@ -504,6 +530,11 @@ public class KnightTester extends TudeyTool
     @Override
     public void mouseDragged (MouseEvent e)
     {
+      if (onOverlays(e)) {
+        _lastX = e.getX();
+        _lastY = e.getY();
+        return;
+      }
       if (!steering(e)) {
         super.mouseDragged(e);
       }
@@ -512,6 +543,11 @@ public class KnightTester extends TudeyTool
     @Override
     public void mouseMoved (MouseEvent e)
     {
+      if (onOverlays(e)) {
+        _lastX = e.getX();
+        _lastY = e.getY();
+        return;
+      }
       if (!steering(e)) {
         super.mouseMoved(e);
       }
@@ -520,7 +556,7 @@ public class KnightTester extends TudeyTool
     @Override
     public void mouseWheelMoved (MouseWheelEvent e)
     {
-      if (!e.isControlDown()) {
+      if (!e.isControlDown() && !onOverlays(e)) {
         super.mouseWheelMoved(e);
       }
     }
@@ -604,7 +640,18 @@ public class KnightTester extends TudeyTool
       }
     }
 
+    /**
+     * Checks whether a mouse event belongs to the panels over the view rather than the level.
+     */
+    protected boolean onOverlays (MouseEvent e)
+    {
+      return _overlays != null && _overlays.captures(e);
+    }
+
     protected final GlCanvas _glCanvas;
+
+    /** The panels over the view. */
+    protected ViewOverlays _overlays;
 
     /** The buttons the level knows are down, and those whose presses it never got. */
     protected final Set<Integer> _held = new HashSet<>(), _ignored = new HashSet<>();
@@ -633,6 +680,9 @@ public class KnightTester extends TudeyTool
 
   /** The button muting and unmuting the music, and whether the music is muted. */
   protected OverlayButton _musicButton;
+
+  /** The layer the panels over the view are drawn in. */
+  protected ViewOverlays _overlays;
   protected boolean _musicMuted;
 
   protected static final Preferences _prefs = Preferences.userNodeForPackage(KnightTester.class);

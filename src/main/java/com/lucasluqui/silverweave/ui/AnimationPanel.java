@@ -10,7 +10,6 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
@@ -46,7 +45,7 @@ public class AnimationPanel
    * @param onPlay notified of the animation the user plays, and with null once it ends or is
    * stopped.
    */
-  public AnimationPanel (Window owner, Component view, Consumer<Animation> onPlay)
+  public AnimationPanel (ViewOverlays overlays, Consumer<Animation> onPlay)
   {
     _onPlay = onPlay;
     JPanel content = _content = new JPanel(new BorderLayout(0, GAP));
@@ -141,7 +140,7 @@ public class AnimationPanel
     south.add(_button, BorderLayout.CENTER);
     content.add(south, BorderLayout.SOUTH);
 
-    _overlay = new Overlay(owner, view, Overlay.Anchor.TOP_LEFT, content, 16);
+    _overlay = new Overlay(overlays, Overlay.Anchor.TOP_LEFT, content, 16);
 
     // animations end on their own, so keep the button and highlights in step with them
     _poll = new Timer(250, e -> update());
@@ -311,8 +310,7 @@ public class AnimationPanel
     _button.setText(playing ? "Stop" : "Play");
     _button.setGlyph(playing ? STOP : PLAY);
     _button.setEnabled(playing || _list.getSelectedValue() != null);
-    // only repaint when an animation starts or stops: on some systems (X11 without a compositor
-    // keeping up), every repaint of a see-through window can flash
+    // only repaint when an animation starts or stops (each repaint redraws the whole panel)
     BitSet playingNow = new BitSet();
     for (int ii = 0; ii < _model.size(); ii++) {
       playingNow.set(ii, _model.get(ii).isPlaying());

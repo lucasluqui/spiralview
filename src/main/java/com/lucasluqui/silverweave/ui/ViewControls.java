@@ -1,8 +1,6 @@
 package com.lucasluqui.silverweave.ui;
 
-import java.awt.Component;
 import java.awt.FlowLayout;
-import java.awt.Window;
 
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
@@ -28,9 +26,9 @@ public class ViewControls
   }
 
   /**
-   * Creates the controls for a view inside the given window.
+   * Creates the controls over the view of the given layer.
    */
-  public ViewControls (Window owner, Component view, Camera camera)
+  public ViewControls (ViewOverlays overlays, Camera camera)
   {
     JPanel bar = new JPanel(new FlowLayout(FlowLayout.CENTER, 2, 4));
     bar.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
@@ -43,7 +41,7 @@ public class ViewControls
       () -> camera.zoom(-ZOOM_STEP)));
     bar.add(new OverlayButton(Glyph.ROTATE_RIGHT::paint, "Rotate right", true,
       () -> camera.rotate(-ROTATE_STEP)));
-    _overlay = new Overlay(owner, view, Overlay.Anchor.BOTTOM_CENTER, bar, 0);
+    _overlay = new Overlay(overlays, Overlay.Anchor.BOTTOM_CENTER, bar, 0);
   }
 
   /**
