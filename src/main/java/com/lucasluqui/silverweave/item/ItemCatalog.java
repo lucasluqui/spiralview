@@ -2,7 +2,6 @@ package com.lucasluqui.silverweave.item;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.ref.Reference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -93,21 +92,23 @@ public final class ItemCatalog
     Class<?> original = code.type(pkg + "ItemConfig$Original");
     Class<?> argMap = code.argumentMapClass();
 
-    // ItemConfig -> Original (follows derived items), and Original's player model arguments.
-    Method resolve = Signatures.method(itemClass, null, original, code.configManagerClass());
-    Method itemArgs = Signatures.method(original, null, void.class, int.class, argMap);
+    // the item's player model arguments
+    Method itemArgs = Signatures.method(itemClass, null, void.class, int.class, argMap);
+    Field nameKey = field(original, "nameKey");
 
-    Field creatable = field(itemClass, "creatable");
-    // the config id is the item config's only int field (it isn't public, so match by type)
-    Field configId = Signatures.field(itemClass, int.class);
-    Field nameKey = field(original, "name");
-    Field implementation = field(itemClass, "implementation");
-    Class<?> derived = code.type(pkg + "ItemConfig$Derived");
-    Field derivedItem = field(derived, "item");
+    // items are either item configs proper or derived configs (variants of another item with
+    // arguments); both carry a config id, which only the items that can exist in-game are given
+    Method itemId = Signatures.method(itemClass, "getConfigId", int.class);
+    Class<?> derivedId = code.type(DERIVED_ID_CONFIG);
+    Method derivedConfigId = Signatures.method(derivedId, "getConfigId", int.class);
 
     Code.ConfigSpace space = code.newConfigSpace();
     Object[] itemConfigs = code.readConfigs(items);
     space.addGroup(itemClass, itemConfigs);
+    Map<String, Object> itemsByName = new HashMap<>();
+    for (Object config : itemConfigs) {
+      itemsByName.put(code.nameOf(config), config);
+    }
 
     Class<?> accessoryClass = code.type(pkg + "AccessoryConfig");
     Object[] accessoryConfigs = new Object[0];
@@ -151,20 +152,18 @@ public final class ItemCatalog
     int failed = 0;
     for (Object config : itemConfigs) {
       String name = code.nameOf(config);
-      if (!Boolean.TRUE.equals(Code.get(creatable, config)) ||
-        name.contains("/Parts/") || name.contains("(Dev)") || name.endsWith(", Base")) {
+      Method idMethod = itemClass.isInstance(config) ? itemId :
+        derivedId.isInstance(config) ? derivedConfigId : null;
+      int id = idMethod == null ? 0 : ((Number) Code.invoke(idMethod, config)).intValue();
+      if (id == 0 || name.contains("/Parts/") || name.contains("(Dev)") || name.endsWith(", Base")) {
         continue;
       }
       Object impl;
       try {
-        // finish applying the arguments pcode can't (see ConfigPaths) before resolving
-        List<Object> chain = applyNestedArguments(config, implementation, derived, derivedItem,
-          itemClass, space);
-        impl = Code.invoke(resolve, config, space.manager());
-        // keep the instances we fixed up cached until resolution has picked them up
-        Reference.reachabilityFence(chain);
+        impl = resolveItem(config, itemsByName);
       } catch (RuntimeException | LinkageError e) {
         failed++;
+        log.debug("Failed to resolve item.", "item", name, "error", e);
         continue;
       }
       if (impl == null) {
@@ -181,7 +180,6 @@ public final class ItemCatalog
         continue;
       }
       Slot slot = slots.get(type);
-      int id = ((Number) Code.get(configId, config)).intValue();
 
       try {
         KnightItem item;
@@ -241,30 +239,27 @@ public final class ItemCatalog
   }
 
   /**
-   * Follows an item's chain of derived configs, applying at each step the arguments that pcode
-   * couldn't (see ConfigPaths). Each step is resolved from the previous step's corrected
-   * arguments, so the values carry all the way down.
+   * Resolves an item config to the item it describes, following its chain of derived configs.
+   * Each step is derived from the previous step's base reference, and the arguments pcode couldn't
+   * apply (see ConfigPaths) are applied before going further, so they carry all the way down.
    *
-   * @return the config instances along the chain, which must stay reachable until the item has
-   * been resolved so that pcode finds the same (corrected) instances in its cache.
+   * @return the resolved item config, or null if the chain leads to a config that doesn't exist.
    */
-  protected List<Object> applyNestedArguments (Object config, Field implementation,
-    Class<?> derived, Field derivedItem, Class<?> itemClass, Code.ConfigSpace space)
+  protected Object resolveItem (Object config, Map<String, Object> itemsByName)
   {
-    List<Object> chain = new ArrayList<>();
     Object current = config;
-    for (int depth = 0; depth < 16; depth++) {
-      Object impl = Code.get(implementation, current);
-      Object ref = derived.isInstance(impl) ? Code.get(derivedItem, impl) : null;
-      Object next = ref == null ? null : space.resolve(itemClass, ref);
-      if (next == null) {
-        break;
+    for (int depth = 0; _code.isDerived(current); depth++) {
+      Object ref = _code.derivedBase(current);
+      Object base = (ref == null || depth >= 16) ? null :
+        itemsByName.get(_code.referenceName(ref));
+      if (base == null) {
+        return null;
       }
-      ConfigPaths.applyNested(_code, next, _code.referenceArguments(ref));
-      chain.add(next);
-      current = next;
+      Map<String, Object> args = _code.referenceArguments(ref);
+      current = _code.derive(base, args);
+      ConfigPaths.applyNested(_code, current, base, args);
     }
-    return chain;
+    return current;
   }
 
   /**
@@ -551,6 +546,9 @@ public final class ItemCatalog
 
   /** The class of the configs derived from others with arguments. */
   protected static final String DERIVED_CONFIG = "com.threerings.config.DerivedConfig";
+
+  /** The class of the derived configs that have a config id, as items do. */
+  protected static final String DERIVED_ID_CONFIG = "com.threerings.config.DerivedIdConfig";
 
   /** The categories of gear and costume items. */
   public static final String GEAR = "Gear";

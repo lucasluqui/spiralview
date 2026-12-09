@@ -79,6 +79,18 @@ public final class Code
     _managed = type("com.threerings.config.ManagedConfig");
     _managedName = Signatures.field(_managed, String.class);
 
+    _parameterized = type("com.threerings.config.ParameterizedConfig");
+    try {
+      // protected, but its name is part of clyde's API and survives obfuscation
+      _derive = _parameterized.getDeclaredMethod("derive", _argMap);
+      _derive.setAccessible(true);
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException("Missing ParameterizedConfig.derive", e);
+    }
+
+    _derived = type("com.threerings.config.DerivedConfig");
+    _derivedBase = Signatures.field(_derived, _ref);
+
     _cfgmgr = type("com.threerings.config.ConfigManager");
     _getConfig = Signatures.method(_cfgmgr, "getConfig", _managed, Class.class, _ref);
 
@@ -148,6 +160,41 @@ public final class Code
   public String nameOf (Object config)
   {
     return (String) get(_managedName, config);
+  }
+
+  /**
+   * Checks whether a config is a {@code DerivedConfig}, which holds no data of its own but a
+   * reference to the config it derives from, with arguments.
+   */
+  public boolean isDerived (Object config)
+  {
+    return _derived.isInstance(config);
+  }
+
+  /**
+   * Returns the reference to the config a {@code DerivedConfig} derives from.
+   */
+  public Object derivedBase (Object config)
+  {
+    return get(_derivedBase, config);
+  }
+
+  /**
+   * Creates a copy of a parameterized pcode config with the given arguments applied by pcode,
+   * without resolving it any further (unlike {@code getInstance}, a derived config stays derived).
+   */
+  public Object derive (Object config, Map<String, Object> args)
+  {
+    if (!_parameterized.isInstance(config)) {
+      return config;
+    }
+    Object pargs = null;
+    if (args != null && !args.isEmpty()) {
+      Map<String, Object> copy = newArguments();
+      copy.putAll(args);
+      pargs = copy;
+    }
+    return invoke(_derive, config, pargs);
   }
 
   @SuppressWarnings("unchecked")
@@ -325,9 +372,9 @@ public final class Code
   protected final URLClassLoader _loader;
 
   protected final Constructor<?> _importerCtor, _exporterCtor, _argMapCtor, _groupCtor;
-  protected final Method _readObject, _writeObject, _refArgs, _getConfig, _addConfig;
-  protected final Field _refName, _managedName, _groupCfgmgr;
-  protected final Class<?> _argMap, _ref, _managed, _cfgmgr, _group;
+  protected final Method _readObject, _writeObject, _refArgs, _getConfig, _addConfig, _derive;
+  protected final Field _refName, _managedName, _groupCfgmgr, _derivedBase;
+  protected final Class<?> _argMap, _ref, _managed, _parameterized, _derived, _cfgmgr, _group;
 
   /** The class used to locate pcode on the class path. */
   public static final String ITEM_CONFIG = "com.threerings.projectx.item.config.ItemConfig";
