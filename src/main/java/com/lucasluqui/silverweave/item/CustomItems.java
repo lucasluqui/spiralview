@@ -77,7 +77,16 @@ public final class CustomItems
    */
   public static Object recolor (Object value, int color)
   {
-    if (value instanceof ColorizationConfig.Normal) {
+    if (value instanceof ColorizationConfig.MultiplyX2) {
+      // the doubling only compensates for the pass it's drawn in, so recolor what it doubles
+      ColorizationConfig.MultiplyX2 multiply = (ColorizationConfig.MultiplyX2) value;
+      if (multiply.source != null) {
+        ColorizationConfig.MultiplyX2 copy = new ColorizationConfig.MultiplyX2();
+        copy.source = (ColorizationConfig) recolor(multiply.source, color);
+        return copy;
+      }
+      return value;
+    } else if (value instanceof ColorizationConfig.Normal) {
       ColorizationConfig.Normal normal = (ColorizationConfig.Normal) value;
       int clazz = normal.colorization >> 8;
       return isRecolorableClass(clazz) ?
@@ -301,7 +310,9 @@ public final class CustomItems
 
     public String describe (Object value)
     {
-      if (value instanceof ColorizationConfig.Normal) {
+      if (value instanceof ColorizationConfig.MultiplyX2) {
+        return "x2(" + describe(((ColorizationConfig.MultiplyX2) value).source) + ")";
+      } else if (value instanceof ColorizationConfig.Normal) {
         int colorization = ((ColorizationConfig.Normal) value).colorization;
         if (isRecolorableClass(colorization >> 8)) {
           colored = true;

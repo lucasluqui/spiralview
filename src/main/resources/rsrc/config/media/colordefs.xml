@@ -294,6 +294,7 @@
     <color colorId="57" name="wht" offsets="0.043, -0.816, -0.258"/>
     <color colorId="58" name="bee" offsets="-0.1, -0.5, -0.5"/>
     <color colorId="59" name="cwk" offsets="0.08, 0.0, -0.15"/>
+    <color colorId="60" name="san" offsets="-0.02, 0.2, -0.2"/>
 
     <!-- START: KL colorizations. -->
     <!-- added here to easily preview items in colorizations that weren't defined in colordefs initially. -->
@@ -383,6 +384,7 @@
     <color colorId="57" name="wht" offsets="-0.602, -0.825, -0.487"/>
     <color colorId="58" name="bee" offsets="0.465, 0.25, 0.0"/>
     <color colorId="59" name="cwk" offsets="0.389, -0.429, -0.45"/>
+    <color colorId="60" name="san" offsets="0.05, -0.875, -0.25"/>
 
     <!-- START: KL colorizations. -->
     <!-- added here to easily preview items in colorizations that weren't defined in colordefs initially. -->
@@ -472,6 +474,7 @@
     <color colorId="57" name="wht" offsets="0.21, -0.581, -0.727"/>
     <color colorId="58" name="bee" offsets="-0.22, 0.25, 0.0"/>
     <color colorId="59" name="cwk" offsets="0.25, -0.2, -0.6"/>
+    <color colorId="60" name="san" offsets="0.62, -0.45, -0.625"/>
 
     <!-- START: KL colorizations. -->
     <!-- added here to easily preview items in colorizations that weren't defined in colordefs initially. -->
