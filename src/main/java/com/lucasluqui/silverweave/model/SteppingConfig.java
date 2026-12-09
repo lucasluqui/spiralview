@@ -27,6 +27,20 @@ public class SteppingConfig extends ArticulatedConfig
     return stepEffect == null ? null : stepEffect.clone("Short Step", "true");
   }
 
+  /**
+   * Returns the step effect for one foot ("Left" or "Right").
+   *
+   * @param shortStep whether to return the lighter variant used for quick successive steps.
+   */
+  public ConfigReference<ModelConfig> getStepEffect (String foot, boolean shortStep)
+  {
+    if (stepEffect == null) {
+      return null;
+    }
+    return shortStep ? stepEffect.clone("Foot", foot, "Short Step", "true") :
+      stepEffect.clone("Foot", foot);
+  }
+
   @Override
   public Model.Implementation getModelImplementation (
     GlContext ctx, Scope scope, Model.Implementation impl)

@@ -26,13 +26,54 @@ public class SteppingArticulated extends Articulated
   }
 
   /**
-   * Called by the knight's animations at each footfall.
+   * Called by the knight's animations at each footfall of the left foot.
+   *
+   * @param translation the encoded position of the foot, relative to the model.
+   */
+  @Scoped
+  public void spawnLeftStep (String translation)
+  {
+    SteppingConfig config = (SteppingConfig)_config;
+    step(translation, config.getStepEffect("Left", false), config.getStepEffect("Left", true));
+  }
+
+  /**
+   * Called by the knight's animations at each footfall of the right foot.
+   *
+   * @param translation the encoded position of the foot, relative to the model.
+   */
+  @Scoped
+  public void spawnRightStep (String translation)
+  {
+    SteppingConfig config = (SteppingConfig)_config;
+    step(translation, config.getStepEffect("Right", false), config.getStepEffect("Right", true));
+  }
+
+  /**
+   * Called by the knight's animations at each footfall before the Dec 9th 2026 patch, which
+   * didn't tell the foot apart.
    *
    * @param translation the encoded position of the foot, relative to the model.
    */
   @Scoped
   public void spawnStepEffect (String translation)
   {
+    SteppingConfig config = (SteppingConfig)_config;
+    step(translation, config.stepEffect, config.getShortStepEffect());
+  }
+
+  /**
+   * Spawns a step's effect at the given foot position.
+   *
+   * @param full the effect for a regular step.
+   * @param shortStep the lighter effect for steps in quick succession that barely move.
+   */
+  protected void step (String translation, ConfigReference<ModelConfig> full,
+    ConfigReference<ModelConfig> shortStep)
+  {
+    if (full == null) {
+      return;
+    }
     try {
       _step.getTranslation().decodeFromString(translation);
     } catch (Exception e) {
@@ -41,14 +82,13 @@ public class SteppingArticulated extends Articulated
     }
     _worldTransform.compose(_step, _world);
     long now = ScopeUtil.resolveTimestamp(this, "now").value;
-    SteppingConfig config = (SteppingConfig)_config;
 
     // steps in quick succession that barely move use the lighter effect
     if (_lastStepTime + SHORT_STEP_INTERVAL >= now &&
         _world.getTranslation().distance(_lastStep.getTranslation()) <= SHORT_STEP_DISTANCE) {
-      spawn(config.getShortStepEffect());
+      spawn(shortStep);
     } else {
-      spawn(config.stepEffect);
+      spawn(full);
       _lastStep.set(_world);
       _lastStepTime = now;
     }
