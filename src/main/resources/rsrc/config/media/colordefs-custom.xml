@@ -1,0 +1,84 @@
+<?xml version="1.0" standalone="yes"?>
+<!--
+  Colors spiralview adds to the game's colordefs (config/media/colordefs.dat) when loading it.
+
+  A class that the game already defines only needs its classId (the name is for reference); a new
+  class needs every attribute, as in the game's colordefs. The game wins over any colorId it also
+  defines (a warning is logged), so pick ids the game doesn't use.
+-->
+<colors>
+  <class classId="11" name="armor_primary">
+    <!-- first batch of shadowtech colorizations, varies on armor_primary only, just like base tech -->
+    <color colorId="100" name="stb" offsets="0.485, -0.0, -0.075"/>
+    <color colorId="101" name="stg" offsets="0.365, -0.1, -0.05"/>
+    <color colorId="102" name="sto" offsets="0.065, -0.1, -0.05"/>
+    <color colorId="103" name="stp" offsets="0.935, -0.215, -0.0"/>
+    <color colorId="104" name="sty" offsets="0.15, -0.0, 0.075"/>
+    <color colorId="105" name="stv" offsets="-0.283, -0.0, 0.0"/>
+    <color colorId="106" name="str" offsets="-0.034, 0.1, 0.05"/>
+    <color colorId="107" name="stz" offsets="0.59, -0.0, 0.2"/>
+
+    <!-- alternate shadowtech colorizations, for some 'shd' items, or just newer items that recolor on cyan (?) -->
+    <color colorId="108" name="stb-alt" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="109" name="stg-alt" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="110" name="sto-alt" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="111" name="stp-alt" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="112" name="sty-alt" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="113" name="stv-alt" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="114" name="str-alt" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="115" name="stz-alt" offsets="-0.172, -0.651, -0.7"/>
+
+    <!-- sugarplum -->
+    <color colorId="116" name="sgr" offsets="0.75, -0.15, -0.075"/>
+  </class>
+
+  <class classId="12" name="armor_secondary">
+    <!-- first batch of shadowtech colorizations, varies on armor_primary only, just like base tech -->
+    <color colorId="100" name="stb" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="101" name="stg" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="102" name="sto" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="103" name="stp" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="104" name="sty" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="105" name="stv" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="106" name="str" offsets="-0.172, -0.651, -0.7"/>
+    <color colorId="107" name="stz" offsets="-0.172, -0.651, -0.7"/>
+
+    <!-- alternate shadowtech colorizations, for some 'shd' items, or just newer items that recolor on cyan (?) -->
+    <color colorId="108" name="stb-alt" offsets="-0.182, 0.0, -0.075"/>
+    <color colorId="109" name="stg-alt" offsets="-0.302, -0.1, -0.05"/>
+    <color colorId="110" name="sto-alt" offsets="-0.602, -0.1, -0.05"/>
+    <color colorId="111" name="stp-alt" offsets="0.268, -0.215, 0.0"/>
+    <color colorId="112" name="sty-alt" offsets="-0.516, -0.0, 0.075"/>
+    <color colorId="113" name="stv-alt" offsets="0.051, -0.0, 0.0"/>
+    <color colorId="114" name="str-alt" offsets="0.3, 0.1, 0.05"/>
+    <color colorId="115" name="stz-alt" offsets="-0.075, -0.0, 0.2"/>
+
+    <!-- sugarplum -->
+    <color colorId="116" name="sgr" offsets="-0.3, 0.0, -0.285"/>
+  </class>
+
+  <class classId="13" name="armor_joint">
+    <!-- first batch of shadowtech colorizations, varies on armor_primary only, just like base tech -->
+    <color colorId="100" name="stb" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="101" name="stg" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="102" name="sto" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="103" name="stp" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="104" name="sty" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="105" name="stv" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="106" name="str" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="107" name="stz" offsets="0.262, -0.292, -0.764"/>
+
+    <!-- alternate shadowtech colorizations, for some 'shd' items, or just newer items that recolor on cyan (?) -->
+    <color colorId="108" name="stb-alt" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="109" name="stg-alt" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="110" name="sto-alt" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="111" name="stp-alt" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="112" name="sty-alt" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="113" name="stv-alt" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="114" name="str-alt" offsets="0.262, -0.292, -0.764"/>
+    <color colorId="115" name="stz-alt" offsets="0.262, -0.292, -0.764"/>
+
+    <!-- sugarplum -->
+    <color colorId="116" name="sgr" offsets="0.425, -0.15, -0.075"/>
+  </class>
+</colors>
