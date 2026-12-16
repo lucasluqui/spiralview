@@ -155,7 +155,7 @@ public final class ItemCatalog
       Method idMethod = itemClass.isInstance(config) ? itemId :
         derivedId.isInstance(config) ? derivedConfigId : null;
       int id = idMethod == null ? 0 : ((Number) Code.invoke(idMethod, config)).intValue();
-      if (id == 0 || name.contains("/Parts/") || name.contains("(Dev)") || name.endsWith(", Base")) {
+      if (id == 0 || isInternal(name)) {
         continue;
       }
       Object impl;
@@ -236,6 +236,17 @@ public final class ItemCatalog
     }
     log.info("Loaded item catalog.", "items", _byName.size(), "custom", created.size(),
       "failed", failed, "accessories", _hasAccessories);
+  }
+
+  /**
+   * Checks whether a config name belongs to an item players never get: the bases others derive from,
+   * and developer items, which are either in a "Dev" folder or (mostly before the Dec 9th patch)
+   * prefixed with "(Dev)".
+   */
+  protected static boolean isInternal (String name)
+  {
+    return name.contains("/Parts/") || name.endsWith(", Base") ||
+      name.contains("/Dev/") || name.contains("(Dev)");
   }
 
   /**
