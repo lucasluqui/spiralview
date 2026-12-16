@@ -130,8 +130,10 @@ public class Loadout
   public void randomize (ItemCatalog catalog, Random random)
   {
     // the locked slots keep what they have
+    Set<Slot> keeping = EnumSet.of(Slot.HEIGHT);
+    keeping.addAll(_locked);
     Map<Slot, KnightItem> kept = new EnumMap<>(Slot.class);
-    for (Slot slot : _locked) {
+    for (Slot slot : keeping) {
       KnightItem item = _items.get(slot);
       if (item != null) {
         kept.put(slot, item);
