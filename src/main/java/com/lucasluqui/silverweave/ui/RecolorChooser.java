@@ -1,16 +1,17 @@
 package com.lucasluqui.silverweave.ui;
 
 import java.awt.BasicStroke;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
-import java.awt.event.FocusAdapter;
-import java.awt.event.FocusEvent;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -20,11 +21,20 @@ import java.awt.geom.Ellipse2D;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
+import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextField;
+import javax.swing.Scrollable;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 
 import com.threerings.media.image.ColorPository;
 import com.threerings.media.image.Colorization;
@@ -32,9 +42,11 @@ import com.threerings.media.image.Colorization;
 import com.lucasluqui.silverweave.item.CustomItems;
 
 /**
- * A grid of swatches for the colors a custom item can be recolored in.
+ * A list of the colors a custom item can be recolored in, each a swatch followed by its name,
+ * looking like the side panel's {@link ItemList}s (such as the one of personal colors).
  */
 public class RecolorChooser extends JComponent
+  implements Scrollable
 {
   /**
    * A color to choose from.
@@ -44,7 +56,7 @@ public class RecolorChooser extends JComponent
     /** The color's id, as in the {@code armor_primary} class it's defined in. */
     public final int id;
 
-    /** The name the game's items give the color, or its code if they have none. */
+    /** The name the game's items give the color, else ours, else its code. */
     public final String name;
 
     /** The color's name in the color definitions (e.g. "gld"). */
@@ -90,7 +102,10 @@ public class RecolorChooser extends JComponent
       Color main = record.getColorization().getColorizedRoot();
       Colorization second = colors.getColorization(CustomItems.ARMOR_SECONDARY, record.colorId);
       String name = names == null ? null : names.apply(record.colorId);
-      choices.add(new Choice(record.colorId, name == null ? record.name : name, record.name, main,
+      if (name == null) {
+        name = NAMES.getOrDefault(record.name, record.name);
+      }
+      choices.add(new Choice(record.colorId, name, record.name, main,
         second == null ? main : second.getColorizedRoot()));
     }
     return choices;
@@ -136,15 +151,16 @@ public class RecolorChooser extends JComponent
   }
 
   /**
+   * @param visibleRows how many colors to show at once when scrolled.
    * @param onChoose notified with the id of a color the user clicks.
    */
-  public RecolorChooser (IntConsumer onChoose)
+  public RecolorChooser (int visibleRows, IntConsumer onChoose)
   {
+    _visibleRows = visibleRows;
     _onChoose = onChoose;
+    setFont(Theme.sideFont(10.5f, Font.BOLD));
     setOpaque(false);
     setFocusable(true);
-    // (registers with the tooltip manager; the text comes from getToolTipText(MouseEvent))
-    setToolTipText("");
     MouseAdapter mouse = new MouseAdapter() {
       @Override public void mousePressed (MouseEvent e) {
         requestFocusInWindow();
@@ -169,83 +185,155 @@ public class RecolorChooser extends JComponent
         }
       }
     });
-    addFocusListener(new FocusAdapter() {
-      @Override public void focusGained (FocusEvent e) {
-        repaint();
+
+    _search = new JTextField();
+    _search.putClientProperty("JTextField.showClearButton", true);
+    _search.putClientProperty("JTextField.placeholderText", "Search colors...");
+    _search.setFont(Theme.sideFont(10f, Font.PLAIN));
+    Theme.sideField(_search);
+    // a shade lighter than the fields elsewhere, to stand out from the card it's on
+    _search.setBackground(Theme.SIDE_BACKGROUND);
+    _search.getDocument().addDocumentListener(new DocumentListener() {
+      @Override public void insertUpdate (DocumentEvent e) {
+        refilter();
       }
-      @Override public void focusLost (FocusEvent e) {
-        repaint();
+      @Override public void removeUpdate (DocumentEvent e) {
+        refilter();
+      }
+      @Override public void changedUpdate (DocumentEvent e) {
+        refilter();
       }
     });
-    // the grid wraps to the width it's given, so its height follows the width
-    addComponentListener(new ComponentAdapter() {
-      @Override public void componentResized (ComponentEvent e) {
-        if (getPreferredSize().height != getHeight()) {
-          revalidate();
+    // let the arrow keys drive the list while typing
+    _search.addKeyListener(new KeyAdapter() {
+      @Override public void keyPressed (KeyEvent e) {
+        if (handleKey(e)) {
+          e.consume();
         }
       }
     });
   }
 
+  /**
+   * Returns the field that searches the colors.
+   */
+  public JTextField getSearch ()
+  {
+    return _search;
+  }
+
+  /**
+   * Creates the content of a side panel card.
+   */
+  public JPanel createPanel ()
+  {
+    JLabel label = new JLabel("Color");
+    label.setFont(Theme.sideFont(10.5f, Font.BOLD));
+    label.setForeground(Theme.SIDE_DESCRIPTION);
+    label.setBorder(BorderFactory.createEmptyBorder(4, PAD, 0, 0));
+    JPanel top = new JPanel(new BorderLayout(0, 6));
+    top.setOpaque(false);
+    top.add(label, BorderLayout.NORTH);
+    top.add(_search, BorderLayout.CENTER);
+    JPanel panel = new JPanel(new BorderLayout(0, 6));
+    panel.setOpaque(false);
+    panel.add(top, BorderLayout.NORTH);
+    panel.add(createScrollPane(), BorderLayout.CENTER);
+    return panel;
+  }
+
+  /**
+   * Creates a scroll pane on a side panel card that holds this list.
+   */
+  protected JScrollPane createScrollPane ()
+  {
+    JScrollPane scroll = new JScrollPane(this, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+      JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+    scroll.setBorder(BorderFactory.createEmptyBorder());
+    scroll.setOpaque(false);
+    scroll.getViewport().setOpaque(false);
+    Theme.sideScroll(scroll, Theme.SIDE_CARD);
+    return scroll;
+  }
+
   public void setChoices (List<Choice> choices)
   {
-    _choices = new ArrayList<>(choices);
-    revalidate();
-    repaint();
+    _all = new ArrayList<>(choices);
+    refilter();
   }
 
   public List<Choice> getChoices ()
   {
-    return _choices;
+    return _all;
   }
 
   /**
-   * Returns the choice with the given color id, or null.
-   */
-  public Choice getChoice (int id)
-  {
-    for (Choice choice : _choices) {
-      if (choice.id == id) {
-        return choice;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Marks the color with the given id as the chosen one.
+   * Marks the color with the given id as the chosen one, scrolling to it if it changed.
    */
   public void setSelected (int id)
   {
-    _selected = id;
-    repaint();
+    if (id != _selected) {
+      _selected = id;
+      revealSelected();
+      repaint();
+    }
   }
 
   /**
-   * Moves the choice with the arrow keys: left and right to the previous and next color, up and
-   * down a row.
+   * Scrolls the chosen color into view.
+   */
+  public void revealSelected ()
+  {
+    int index = selectedIndex();
+    if (index >= 0) {
+      scrollRectToVisible(new Rectangle(0, index * ROW_HEIGHT, 1, ROW_HEIGHT));
+    }
+  }
+
+  /**
+   * Lists the colors matching the search text, the closest matches first.
+   */
+  protected void refilter ()
+  {
+    String query = Relevance.normalize(_search.getText());
+    if (query.isEmpty()) {
+      _choices = _all;
+    } else {
+      List<List<Choice>> tiers = Relevance.tiers();
+      for (Choice choice : _all) {
+        int tier = Relevance.rank(choice.name, choice.code, query);
+        if (tier >= 0) {
+          tiers.get(tier).add(choice);
+        }
+      }
+      _choices = new ArrayList<>();
+      tiers.forEach(_choices::addAll);
+    }
+    _hover = -1;
+    revalidate();
+    repaint();
+    if (selectedIndex() >= 0) {
+      revealSelected();
+    } else {
+      scrollRectToVisible(new Rectangle(0, 0, 1, 1));
+    }
+  }
+
+  /**
+   * Moves the choice to the previous or next color with the up and down keys.
    *
    * @return whether the key was one of them.
    */
   public boolean handleKey (KeyEvent event)
   {
-    int columns = columns(getWidth() > 0 ? getWidth() : DEFAULT_WIDTH), step;
+    int step;
     switch (event.getKeyCode()) {
-      case KeyEvent.VK_LEFT: step = -1; break;
-      case KeyEvent.VK_RIGHT: step = 1; break;
-      case KeyEvent.VK_UP: step = -columns; break;
-      case KeyEvent.VK_DOWN: step = columns; break;
+      case KeyEvent.VK_UP: step = -1; break;
+      case KeyEvent.VK_DOWN: step = 1; break;
       default: return false;
     }
-    int index = -1;
-    for (int ii = 0; ii < _choices.size(); ii++) {
-      if (_choices.get(ii).id == _selected) {
-        index = ii;
-        break;
-      }
-    }
-    int next = index < 0 ? 0 : index + step;
-    if (next >= 0 && next < _choices.size() && next != index) {
+    int index = selectedIndex(), next = index < 0 ? 0 : index + step;
+    if (next >= 0 && next < _choices.size()) {
       setSelected(_choices.get(next).id);
       _onChoose.accept(_selected);
     }
@@ -255,61 +343,96 @@ public class RecolorChooser extends JComponent
   @Override
   public Dimension getPreferredSize ()
   {
-    int width = getWidth() > 0 ? getWidth() : DEFAULT_WIDTH;
-    int rows = (_choices.size() + columns(width) - 1) / columns(width);
-    return new Dimension(DEFAULT_WIDTH, Math.max(0, rows * (SWATCH + GAP) - GAP + 2 * PAD));
+    FontMetrics metrics = getFontMetrics(getFont());
+    int width = 0;
+    // (all the colors count, so that the width stays the same while searching)
+    for (Choice choice : _all) {
+      width = Math.max(width, metrics.stringWidth(choice.describe()));
+    }
+    return new Dimension(PAD + SWATCH + PAD + width + PAD, _choices.size() * ROW_HEIGHT);
   }
 
   @Override
-  public Dimension getMaximumSize ()
+  public Dimension getPreferredScrollableViewportSize ()
   {
-    return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+    Dimension size = getPreferredSize();
+    return new Dimension(size.width + EXTRA_WIDTH, Math.min(_all.size(), _visibleRows) * ROW_HEIGHT);
   }
 
   @Override
-  public String getToolTipText (MouseEvent event)
+  public int getScrollableUnitIncrement (Rectangle visible, int orientation, int direction)
   {
-    int index = indexAt(event.getPoint());
-    return index < 0 ? null : _choices.get(index).describe();
+    return ROW_HEIGHT;
+  }
+
+  @Override
+  public int getScrollableBlockIncrement (Rectangle visible, int orientation, int direction)
+  {
+    return Math.max(ROW_HEIGHT, visible.height - ROW_HEIGHT);
+  }
+
+  @Override
+  public boolean getScrollableTracksViewportWidth ()
+  {
+    return true;
+  }
+
+  @Override
+  public boolean getScrollableTracksViewportHeight ()
+  {
+    // fills what a short list leaves over
+    return getParent() != null && getParent().getHeight() > getPreferredSize().height;
   }
 
   @Override
   protected void paintComponent (Graphics g)
   {
     Graphics2D g2 = Theme.smooth(g);
-    int columns = columns(getWidth());
+    g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+      RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+    g2.setFont(getFont());
+    FontMetrics metrics = g2.getFontMetrics();
+    if (_choices.isEmpty() && !_all.isEmpty()) {
+      g2.setColor(Theme.SIDE_DESCRIPTION);
+      g2.drawString("No matches", PAD,
+        (ROW_HEIGHT - metrics.getHeight()) / 2 + metrics.getAscent());
+    }
     for (int ii = 0; ii < _choices.size(); ii++) {
       Choice choice = _choices.get(ii);
-      int x = PAD + (ii % columns) * (SWATCH + GAP), y = PAD + (ii / columns) * (SWATCH + GAP);
-      paintSwatch(g2, choice, x + 2, y + 2, SWATCH - 4);
-      if (choice.id == _selected || ii == _hover) {
-        // the chosen color is picked out in the accent while the arrow keys drive the grid
-        g2.setColor(choice.id != _selected ? Theme.SIDE_DESCRIPTION :
-          isFocusOwner() ? Theme.SIDE_ACCENT : Theme.SIDE_TEXT);
-        g2.setStroke(new BasicStroke(choice.id == _selected ? 2f : 1.5f));
-        g2.draw(new Ellipse2D.Float(x + 0.5f, y + 0.5f, SWATCH - 1, SWATCH - 1));
+      boolean selected = choice.id == _selected;
+      int top = ii * ROW_HEIGHT;
+      if (selected || ii == _hover) {
+        g2.setColor(selected ? Theme.SIDE_SELECTION : Theme.SIDE_CARD_HOVER);
+        g2.fillRoundRect(0, top + 1, getWidth(), ROW_HEIGHT - 2,
+          ItemList.HIGHLIGHT_ARC, ItemList.HIGHLIGHT_ARC);
       }
+      paintSwatch(g2, choice, PAD, top + (ROW_HEIGHT - SWATCH) / 2, SWATCH);
+      g2.setColor(Theme.SIDE_TEXT);
+      g2.drawString(choice.describe(), PAD + SWATCH + PAD,
+        top + (ROW_HEIGHT - metrics.getHeight()) / 2 + metrics.getAscent());
     }
     g2.dispose();
   }
 
-  protected int columns (int width)
+  /**
+   * Returns the index of the chosen color, or -1.
+   */
+  protected int selectedIndex ()
   {
-    return Math.max(1, (width - 2 * PAD + GAP) / (SWATCH + GAP));
+    for (int ii = 0; ii < _choices.size(); ii++) {
+      if (_choices.get(ii).id == _selected) {
+        return ii;
+      }
+    }
+    return -1;
   }
 
   /**
-   * Returns the index of the swatch under a point, or -1.
+   * Returns the index of the color whose row is under a point, or -1.
    */
   protected int indexAt (Point point)
   {
-    int columns = columns(getWidth());
-    int col = (point.x - PAD) / (SWATCH + GAP), row = (point.y - PAD) / (SWATCH + GAP);
-    if (point.x < PAD || point.y < PAD || col >= columns ||
-        (point.x - PAD) % (SWATCH + GAP) >= SWATCH || (point.y - PAD) % (SWATCH + GAP) >= SWATCH) {
-      return -1;
-    }
-    int index = row * columns + col;
+    int index = point.y < 0 ? -1 : point.y / ROW_HEIGHT;
     return index < _choices.size() ? index : -1;
   }
 
@@ -322,14 +445,46 @@ public class RecolorChooser extends JComponent
     }
   }
 
-  /** The size of the swatches, the space between them and around the grid. */
-  protected static final int SWATCH = 26, GAP = 4, PAD = 2;
+  /** The size of the swatches and rows, and the space around the swatches and names. */
+  protected static final int SWATCH = 24, ROW_HEIGHT = SWATCH + 8, PAD = 10;
 
-  /** The width assumed before the grid is laid out (about that of the side panel's cards). */
-  protected static final int DEFAULT_WIDTH = 320;
+  /** The room to spare for the widest name, where the list can choose its width. */
+  protected static final int EXTRA_WIDTH = 40;
 
+  /** Names for the colors the game doesn't name. */
+  protected static final Map<String, String> NAMES = Map.ofEntries(
+    Map.entry("sgr", "Sugarplum"),
+    Map.entry("stb", "ShadowTech Blue"),
+    Map.entry("stg", "ShadowTech Green"),
+    Map.entry("sto", "ShadowTech Orange"),
+    Map.entry("stp", "ShadowTech Pink"),
+    Map.entry("sty", "ShadowTech Yellow"),
+    Map.entry("stv", "ShadowTech Violet"),
+    Map.entry("str", "ShadowTech Red"),
+    Map.entry("stz", "ShadowTech Azure"),
+    Map.entry("stb-alt", "ShadowTech Blue (Alt)"),
+    Map.entry("stg-alt", "ShadowTech Green (Alt)"),
+    Map.entry("sto-alt", "ShadowTech Orange (Alt)"),
+    Map.entry("stp-alt", "ShadowTech Pink (Alt)"),
+    Map.entry("sty-alt", "ShadowTech Yellow (Alt)"),
+    Map.entry("stv-alt", "ShadowTech Violet (Alt)"),
+    Map.entry("str-alt", "ShadowTech Red (Alt)"),
+    Map.entry("stz-alt", "ShadowTech Azure (Alt)"),
+    Map.entry("bee", "Honey"),
+    Map.entry("wht", "White"),
+    Map.entry("nvy", "Navy"),
+    Map.entry("lky", "Lucky"),
+    Map.entry("spr", "Spring"),
+    Map.entry("ash", "Ash")
+  );
+
+  protected final int _visibleRows;
+  protected final JTextField _search;
   protected final IntConsumer _onChoose;
-  protected List<Choice> _choices = new ArrayList<>();
+
+  /** All the colors, and the ones listed (those matching the search). */
+  protected List<Choice> _all = new ArrayList<>(), _choices = _all;
+
   protected int _selected = -1;
   protected int _hover = -1;
 }

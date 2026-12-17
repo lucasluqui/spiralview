@@ -122,6 +122,7 @@ public class ItemPicker extends JPanel
         if (value != null && (_current == null || _current.getBase() != value)) {
           _current = (value == NONE) ? null : (KnightItem)value;
           _onPick.accept(_current);
+          clearColorSearch();
         }
         updateRecolor();
       }
@@ -148,26 +149,21 @@ public class ItemPicker extends JPanel
     add(new RoundedPanel(scroll, Theme.SIDE_CARD, Theme.SIDE_ARC, 6), BorderLayout.CENTER);
 
     // the colors to recolor custom items in
-    _recolor = new JPanel(new BorderLayout(0, 6));
-    _recolor.setOpaque(false);
-    _colorLabel = new JLabel();
-    _colorLabel.setFont(Theme.sideFont(10.5f, Font.BOLD));
-    _colorLabel.setForeground(Theme.SIDE_DESCRIPTION);
-    _colorLabel.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 0));
-    _colorChooser = new RecolorChooser(this::recolor);
-    _colorChooser.addKeyListener(new KeyAdapter() {
+    _colorChooser = new RecolorChooser(COLOR_ROWS, this::recolor);
+    KeyAdapter done = new KeyAdapter() {
       @Override public void keyPressed (KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.VK_ENTER || e.getKeyCode() == KeyEvent.VK_ESCAPE) {
           onBack.run();
         }
       }
-    });
-    _recolor.add(_colorLabel, BorderLayout.NORTH);
-    _recolor.add(_colorChooser, BorderLayout.CENTER);
+    };
+    _colorChooser.addKeyListener(done);
+    _colorChooser.getSearch().addKeyListener(done);
     JPanel south = new JPanel(new BorderLayout());
     south.setOpaque(false);
     south.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-    south.add(new RoundedPanel(_recolor, Theme.SIDE_CARD, Theme.SIDE_ARC, 10), BorderLayout.CENTER);
+    south.add(new RoundedPanel(_colorChooser.createPanel(), Theme.SIDE_CARD, Theme.SIDE_ARC, 6),
+      BorderLayout.CENTER);
     _recolorCard = south;
     _recolorCard.setVisible(false);
     add(_recolorCard, BorderLayout.SOUTH);
@@ -234,6 +230,7 @@ public class ItemPicker extends JPanel
     _chips.revalidate();
 
     _search.setText("");
+    clearColorSearch();
     refilter();
     _onPick = onPick;
     updateRecolor();
@@ -316,8 +313,6 @@ public class ItemPicker extends JPanel
       _colorChooser.setChoices(_colorChoices.get());
     }
     if (custom) {
-      RecolorChooser.Choice choice = _colorChooser.getChoice(_current.getRecolor());
-      _colorLabel.setText("Color - " + (choice == null ? "Custom" : choice.describe()));
       _colorChooser.setSelected(_current.getRecolor());
     }
     if (custom != _recolorCard.isVisible()) {
@@ -329,8 +324,17 @@ public class ItemPicker extends JPanel
         if (idx >= 0) {
           _list.ensureIndexIsVisible(idx);
         }
+        _colorChooser.revealSelected();
       });
     }
+  }
+
+  /**
+   * Lists all the colors again.
+   */
+  protected void clearColorSearch ()
+  {
+    _colorChooser.getSearch().setText("");
   }
 
   /**
@@ -357,12 +361,15 @@ public class ItemPicker extends JPanel
 
   protected static final int ICON_SIZE = 28;
 
+  /** How many colors to show at once for custom items. */
+  protected static final int COLOR_ROWS = 6;
+
   /** The list entry standing for an empty slot. */
   protected static final Object NONE = new ItemList.Placeholder("None");
 
   protected final Favorites _favorites;
-  protected final JLabel _title, _colorLabel;
-  protected final JPanel _recolor, _recolorCard;
+  protected final JLabel _title;
+  protected final JPanel _recolorCard;
   protected final RecolorChooser _colorChooser;
   protected Supplier<List<RecolorChooser.Choice>> _colorChoices;
   protected final JTextField _search;

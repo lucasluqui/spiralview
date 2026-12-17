@@ -91,6 +91,7 @@ import com.lucasluqui.silverweave.ui.ItemSearch;
 import com.lucasluqui.silverweave.ui.LoadingScreen;
 import com.lucasluqui.silverweave.ui.Overlay;
 import com.lucasluqui.silverweave.ui.OverlayButton;
+import com.lucasluqui.silverweave.ui.ShortcutMenuItem;
 import com.lucasluqui.silverweave.ui.SidebarPanel;
 import com.lucasluqui.silverweave.ui.Theme;
 import com.lucasluqui.silverweave.ui.Toast;
@@ -172,7 +173,8 @@ public class SilverweaveTool extends ModelTool
 
     JMenu view = createMenu("view", KeyEvent.VK_V);
     menubar.add(view);
-    view.add(createMenuItem("reset", KeyEvent.VK_R, KeyEvent.VK_R, 0));
+    // (a plain key, so not while typing in the search fields)
+    view.add(new ShortcutMenuItem(createAction("reset", KeyEvent.VK_R, KeyEvent.VK_R, 0)));
 
     _loadout.addChangeListener(e -> {
       knightChanged();

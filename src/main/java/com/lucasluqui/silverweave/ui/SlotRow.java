@@ -29,6 +29,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 
@@ -300,7 +301,6 @@ public class SlotRow extends JPanel
       "Color: " + choice.describe() + " - click to change");
     if (_chooser != null) {
       _chooser.setSelected(custom ? _item.getRecolor() : 0);
-      _chooserLabel.setText("Color - " + (choice == null ? "Custom" : choice.describe()));
       if (!custom) {
         _colors.setVisible(false);
       }
@@ -316,30 +316,25 @@ public class SlotRow extends JPanel
       return;
     }
     if (_colors == null) {
-      _chooser = new RecolorChooser(color -> {
+      _chooser = new RecolorChooser(COLOR_ROWS, color -> {
         if (_onRecolor != null) {
           _onRecolor.accept(_slot, color);
         }
       });
-      _chooserLabel = new JLabel();
-      _chooserLabel.setFont(Theme.sideFont(10.5f, Font.BOLD));
-      _chooserLabel.setForeground(Theme.SIDE_DESCRIPTION);
-      _chooserLabel.setBorder(BorderFactory.createEmptyBorder(0, 4, 6, 0));
-      JPanel content = new JPanel(new BorderLayout());
+      JPanel content = _chooser.createPanel();
+      content.setOpaque(true);
       content.setBackground(Theme.SIDE_CARD);
-      content.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-      content.add(_chooserLabel, BorderLayout.NORTH);
-      content.add(_chooser, BorderLayout.CENTER);
+      content.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
       _colors = new JPopupMenu();
       _colors.setBackground(Theme.SIDE_CARD);
       _colors.add(content);
-      // the arrow keys move through the colors while they're up (popups don't take the focus,
-      // and would otherwise use the keys for menu items)
+      // the up and down keys move through the colors while they're up, wherever the focus is
+      // (popups would otherwise use the keys for menu items)
       KeyEventDispatcher keys = e -> {
         if (e.getID() != KeyEvent.KEY_PRESSED || !_colors.isVisible()) {
           return false;
         }
-        if (e.getKeyCode() == KeyEvent.VK_ENTER) {
+        if (e.getKeyCode() == KeyEvent.VK_ENTER || e.getKeyCode() == KeyEvent.VK_ESCAPE) {
           _colors.setVisible(false);
           return true;
         }
@@ -356,10 +351,14 @@ public class SlotRow extends JPanel
         }
       });
     }
+    _chooser.getSearch().setText("");
     _chooser.setChoices(_colorChoices.get());
     updateColor();
     _colors.pack();
     _colors.show(_color, _color.getWidth() - _colors.getPreferredSize().width, _color.getHeight());
+    _chooser.revealSelected();
+    // (the popup is a window of its own over the view, so the focus has to move between windows)
+    SwingUtilities.invokeLater(() -> _chooser.getSearch().requestFocus());
   }
 
   protected void open ()
@@ -391,7 +390,6 @@ public class SlotRow extends JPanel
   /** The popup with the colors, once shown. */
   protected JPopupMenu _colors;
   protected RecolorChooser _chooser;
-  protected JLabel _chooserLabel;
   protected boolean _hover, _enabled = true, _blocked;
 
   /** The color of the arrow on rows that don't open. */
@@ -399,6 +397,9 @@ public class SlotRow extends JPanel
 
   /** The size of the swatch showing a custom item's color. */
   protected static final int COLOR_SWATCH = 14;
+
+  /** How many colors the popup shows at once. */
+  protected static final int COLOR_ROWS = 10;
 
   /** The size of the accessory slot icons, and their space from the slot names. */
   protected static final int SLOT_ICON_SIZE = 18, SLOT_ICON_GAP = 6;
