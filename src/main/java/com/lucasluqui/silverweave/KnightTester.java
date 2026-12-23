@@ -66,6 +66,7 @@ import com.lucasluqui.silverweave.ui.Overlay;
 import com.lucasluqui.silverweave.ui.OverlayButton;
 import com.lucasluqui.silverweave.ui.ViewOverlays;
 import com.lucasluqui.silverweave.ui.Theme;
+import com.lucasluqui.spiralview.SharedGLState;
 
 import static com.lucasluqui.silverweave.Log.log;
 
@@ -74,7 +75,8 @@ import static com.lucasluqui.silverweave.Log.log;
  *
  * <p>An application of its own, with its own managers, server and OpenGL context, but shown inside
  * the window of {@link SilverweaveTool} rather than in one of its own. Only one of the two views may
- * be drawing at a time.
+ * be drawing at a time. On macOS, where a second OpenGL view in the window doesn't show up, it uses
+ * the editor's view and context instead of its own.
  */
 public class KnightTester extends TudeyTool
 {
@@ -91,14 +93,23 @@ public class KnightTester extends TudeyTool
   /**
    * Creates a test session. Call from a background thread, during a {@link
    * Handover}.
+   *
+   * @param host the canvas to draw to, which must have been lent, or null to have one of its own.
    */
-  public static KnightTester create (ConfigReference<ModelConfig> knight, String scene)
+  public static KnightTester create (
+    ConfigReference<ModelConfig> knight, String scene, GlCanvas host)
   {
     // the application adds a focus listener that would outlive it
     KeyboardFocusManager focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
     List<PropertyChangeListener> before =
       Arrays.asList(focus.getPropertyChangeListeners("focusOwner"));
-    KnightTester tester = new KnightTester(knight, scene);
+    KnightTester tester;
+    _hostCanvas.set(host);
+    try {
+      tester = new KnightTester(knight, scene);
+    } finally {
+      _hostCanvas.remove();
+    }
     for (PropertyChangeListener listener : focus.getPropertyChangeListeners("focusOwner")) {
       if (!before.contains(listener)) {
         tester._focusListeners.add(listener);
@@ -240,6 +251,36 @@ public class KnightTester extends TudeyTool
     _rsrcmgr = _server.getResourceManager();
     _cfgmgr = _server.getConfigManager();
     _colorpos = _server.getColorPository();
+  }
+
+  @Override
+  protected GlCanvas createCanvas ()
+  {
+    // called from the superclass constructor
+    GlCanvas host = _hostCanvas.get();
+    if (host == null) {
+      return super.createCanvas();
+    }
+    return new GlCanvas(host) {
+      @Override protected void didInit () {
+        KnightTester.this.init();
+      }
+      @Override protected void updateView () {
+        KnightTester.this.updateView();
+      }
+      @Override protected void renderView () {
+        KnightTester.this.renderView();
+      }
+    };
+  }
+
+  @Override
+  protected void initRenderer ()
+  {
+    super.initRenderer();
+    if (_canvas.isGuest()) {
+      SharedGLState.adopt(_renderer);
+    }
   }
 
   @Override
@@ -802,9 +843,6 @@ public class KnightTester extends TudeyTool
    * over. */
   protected boolean _dismissing, _leaving, _over;
 
-  /** How long to wait for a session that's to end to finish starting, in milliseconds. */
-  protected static final int LEAVE_TIMEOUT = 5000;
-
   /** Ends the session on escape. */
   protected final AWTEventListener _escapeListener = event -> {
     KeyEvent key = (KeyEvent)event;
@@ -814,17 +852,18 @@ public class KnightTester extends TudeyTool
     }
   };
 
+  /** The canvas to draw to for the session being created on this thread, if not its own. */
+  protected static final ThreadLocal<GlCanvas> _hostCanvas = new ThreadLocal<>();
+
   /** The focus listeners the application added, to be removed after. */
   protected final List<PropertyChangeListener> _focusListeners = new ArrayList<>();
-
-  /** How long the level is drawn out of sight after entering it, in milliseconds. */
-  protected static final int LOADING_GRACE = 1000;
 
   /** The button muting and unmuting the music, and whether the music is muted. */
   protected OverlayButton _musicButton;
 
   /** The layer the panels over the view are drawn in. */
   protected ViewOverlays _overlays;
+
   protected boolean _musicMuted;
 
   protected static final Preferences _prefs = Preferences.userNodeForPackage(KnightTester.class);
@@ -837,6 +876,12 @@ public class KnightTester extends TudeyTool
   /** The level camera the user has moved, and where it was before they first did. */
   protected OrbitCameraHandler _homeCamera;
   protected SphereCoords _home;
+
+  /** How long the level is drawn out of sight after entering it, in milliseconds. */
+  protected static final int LOADING_GRACE = 1000;
+
+  /** How long to wait for a session that's to end to finish starting, in milliseconds. */
+  protected static final int LEAVE_TIMEOUT = 5000;
 
   /** How far dragging orbits and zooms the camera, and how far a turn of the wheel zooms it
    * (as clyde's mouse orbiter does). */

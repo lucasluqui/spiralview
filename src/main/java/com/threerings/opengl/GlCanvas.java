@@ -27,9 +27,13 @@ package com.threerings.opengl;
 
 import java.awt.AWTException;
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.EventQueue;
+import java.awt.LayoutManager;
 import java.awt.MouseInfo;
 import java.awt.Point;
+import java.awt.event.ComponentListener;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
@@ -46,6 +50,7 @@ import org.lwjgl.opengl.awt.AWTGLCanvas;
 import org.lwjgl.opengl.awt.GLData;
 import org.lwjgl.system.Platform;
 
+import com.lucasluqui.spiralview.SharedGLState;
 import com.lucasluqui.spiralview.StableWin32GLCanvas;
 
 import static com.threerings.opengl.Log.log;
@@ -92,6 +97,27 @@ public class GlCanvas extends JPanel
     JPopupMenu.setDefaultLightWeightPopupEnabled(false);
     _awtCanvas.setFocusable(false);
 
+    addTrackingListener();
+  }
+
+  /**
+   * spiralview: creates a canvas that draws to another's surface, with its OpenGL context, in place of
+   * having its own. The other must have been {@link #lend lent} before, and {@link #embedGuest} puts
+   * this one to work.
+   */
+  protected GlCanvas (GlCanvas host)
+  {
+    super(new BorderLayout());
+    _host = host;
+    _awtCanvas = host._awtCanvas;
+    addTrackingListener();
+  }
+
+  /**
+   * Listens to the mouse going over the canvas and pressing on it.
+   */
+  private void addTrackingListener ()
+  {
     // Track whether the mouse is over the canvas (for the getMousePosition override,
     // which can't use the default JPanel behavior because the heavyweight child
     // covers the panel), and route focus to this panel on mouse press so it
@@ -104,6 +130,131 @@ public class GlCanvas extends JPanel
     // Attach to _awtCanvas (heavyweight) since it sits on top and intercepts events
     // that would otherwise go to this JPanel.
     _awtCanvas.addMouseListener(listener);
+  }
+
+  /**
+   * spiralview: gets the surface ready to be used by another canvas, created with this one as its
+   * host. Must be {@link #pause paused} already. Nothing that listens to this canvas hears about the
+   * mouse or changes in size until {@link #takeBack}.
+   */
+  public void lend ()
+  {
+    _mouseListeners = _awtCanvas.getMouseListeners();
+    _motionListeners = _awtCanvas.getMouseMotionListeners();
+    _wheelListeners = _awtCanvas.getMouseWheelListeners();
+    clearMouseListeners();
+    _sizeListeners = getComponentListeners();
+    for (ComponentListener listener : _sizeListeners) {
+      removeComponentListener(listener);
+    }
+  }
+
+  /**
+   * spiralview: has another canvas draw to the surface, starting with the next frame.
+   *
+   * @param view what holds the canvas. It's put behind the surface, at the same size, so that the
+   * canvas has a place in the window and can have the focus.
+   */
+  public void embedGuest (GlCanvas guest, Component view)
+  {
+    if (!_awtCanvas.isInitialized()) {
+      throw new IllegalStateException("The view isn't up yet.");
+    }
+    makeCurrent();
+    _savedState = new SharedGLState();
+    _guest = guest;
+    _guestView = view;
+    // (the layout remembers where the surface goes, even while it isn't in use)
+    _ownLayout = getLayout();
+    setLayout(null);
+    add(view);
+    revalidate();
+  }
+
+  /**
+   * spiralview: takes the surface back from the other canvas, if it ever got to it, leaving the
+   * context current. This canvas's renderer must be {@link SharedGLState#invalidate invalidated}
+   * after, and drawing {@link #resume resumed}.
+   */
+  public void takeBack ()
+  {
+    if (_guest != null) {
+      remove(_guestView);
+      setLayout(_ownLayout);
+      revalidate();
+      _guest = null;
+      _guestView = null;
+      _ownLayout = null;
+      makeCurrent();
+      _savedState.restore();
+      _savedState = null;
+      _awtCanvas.setCursor(null);
+      // the surface may have another size now
+      _renderedWidth = _renderedHeight = 0;
+    }
+    if (_mouseListeners == null) {
+      return;
+    }
+    clearMouseListeners();
+    for (MouseListener listener : _mouseListeners) {
+      _awtCanvas.addMouseListener(listener);
+    }
+    for (MouseMotionListener listener : _motionListeners) {
+      _awtCanvas.addMouseMotionListener(listener);
+    }
+    for (MouseWheelListener listener : _wheelListeners) {
+      _awtCanvas.addMouseWheelListener(listener);
+    }
+    for (ComponentListener listener : _sizeListeners) {
+      addComponentListener(listener);
+    }
+    _mouseListeners = null;
+    _motionListeners = null;
+    _wheelListeners = null;
+    _sizeListeners = null;
+  }
+
+  private void clearMouseListeners ()
+  {
+    for (MouseListener listener : _awtCanvas.getMouseListeners()) {
+      _awtCanvas.removeMouseListener(listener);
+    }
+    for (MouseMotionListener listener : _awtCanvas.getMouseMotionListeners()) {
+      _awtCanvas.removeMouseMotionListener(listener);
+    }
+    for (MouseWheelListener listener : _awtCanvas.getMouseWheelListeners()) {
+      _awtCanvas.removeMouseWheelListener(listener);
+    }
+  }
+
+  /**
+   * spiralview: returns whether this canvas draws to another's surface.
+   */
+  public boolean isGuest ()
+  {
+    return _host != null;
+  }
+
+  @Override
+  public void doLayout ()
+  {
+    if (_guest == null) {
+      super.doLayout();
+      return;
+    }
+    for (Component comp : getComponents()) {
+      comp.setBounds(0, 0, getWidth(), getHeight());
+    }
+  }
+
+  @Override
+  public void setCursor (Cursor cursor)
+  {
+    super.setCursor(cursor);
+    if (_host != null) {
+      // the surface isn't inside of this canvas, so it doesn't follow it by itself
+      _awtCanvas.setCursor(cursor);
+    }
   }
 
   /**
@@ -204,6 +355,10 @@ public class GlCanvas extends JPanel
   public void destroyContext ()
   {
     pause();
+    if (_host != null) {
+      // it's the other canvas's
+      return;
+    }
     try {
       _awtCanvas.deleteContext();
     } catch (AWTException e) {
@@ -217,7 +372,9 @@ public class GlCanvas extends JPanel
   public void shutdown ()
   {
     stopUpdating();
-    _awtCanvas.disposeCanvas();
+    if (_host == null) {
+      _awtCanvas.disposeCanvas();
+    }
   }
 
   // Forward external mouse listener registration to the heavyweight GL canvas,
@@ -385,9 +542,15 @@ public class GlCanvas extends JPanel
       GlCanvas.this.didInit();
     }
     @Override public void paintGL () {
-      GlCanvas.this.updateView();
+      // spiralview: the surface may be on loan to another canvas
+      GlCanvas canvas = _guest == null ? GlCanvas.this : _guest;
+      if (canvas._host != null && !canvas._guestInitialized) {
+        canvas._guestInitialized = true;
+        canvas.didInit();
+      }
+      canvas.updateView();
       if (isShowing()) {
-        GlCanvas.this.renderView();
+        canvas.renderView();
       }
       swapBuffers();
     }
@@ -537,6 +700,24 @@ public class GlCanvas extends JPanel
   /** spiralview: the size of the canvas when the last frame went through {@link
    * AWTGLCanvas#render}, which picks up the framebuffer's size. */
   protected int _renderedWidth, _renderedHeight;
+
+  /** spiralview: the canvas whose surface we draw to, if not our own, and whether we've been
+   * initialized since. */
+  protected GlCanvas _host;
+  protected boolean _guestInitialized;
+
+  /** spiralview: the canvas drawing to our surface, if any, what holds it, and what to put back
+   * after. */
+  protected GlCanvas _guest;
+  protected Component _guestView;
+  protected LayoutManager _ownLayout;
+  protected SharedGLState _savedState;
+
+  /** spiralview: our listeners while the surface is lent, null otherwise. */
+  protected MouseListener[] _mouseListeners;
+  protected MouseMotionListener[] _motionListeners;
+  protected MouseWheelListener[] _wheelListeners;
+  protected ComponentListener[] _sizeListeners;
 
   /** Whether the mouse is over the component. */
   protected boolean _entered;

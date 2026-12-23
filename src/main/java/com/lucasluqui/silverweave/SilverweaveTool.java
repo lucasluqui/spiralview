@@ -71,6 +71,7 @@ import com.threerings.opengl.model.config.ModelConfig;
 import com.threerings.opengl.model.tools.ModelTool;
 import com.threerings.opengl.renderer.Color4f;
 import com.threerings.opengl.renderer.Texture2D;
+import com.threerings.opengl.renderer.Renderer;
 import com.threerings.opengl.renderer.TextureRenderer;
 import com.threerings.swing.LogPanel;
 import com.threerings.util.MessageBundle;
@@ -95,8 +96,10 @@ import com.lucasluqui.silverweave.ui.Theme;
 import com.lucasluqui.silverweave.ui.Toast;
 import com.lucasluqui.silverweave.ui.ViewControls;
 import com.lucasluqui.silverweave.ui.ViewOverlays;
+import com.lucasluqui.spiralview.SharedGLState;
 import com.lucasluqui.spiralview.ViewKL;
 import com.lucasluqui.util.ImageUtil;
+import com.lucasluqui.util.SystemUtil;
 
 import org.lwjgl.opengl.GL11;
 
@@ -127,7 +130,10 @@ public class SilverweaveTool extends ModelTool
     // fill the screen, minus the task bar; the bounds also keep the window on screen when it
     // is restored from maximized
     _frame.setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
-    _frame.setExtendedState(_frame.getExtendedState() | JFrame.MAXIMIZED_BOTH);
+    if (!SystemUtil.isMac()) {
+      // maximizing toggles the zoom on macOS, which can shrink a window that's this size already
+      _frame.setExtendedState(_frame.getExtendedState() | JFrame.MAXIMIZED_BOTH);
+    }
 
     // the log panel is for developers; this is a user-facing tool
     for (Component comp : _frame.getContentPane().getComponents()) {
@@ -346,13 +352,27 @@ public class SilverweaveTool extends ModelTool
 
     ConfigReference<ModelConfig> knight = _loadout.createModelReference(KNIGHT_MODEL);
     Handover handover = new Handover();
+    if (SHARED_CANVAS) {
+      _canvas.lend();
+    }
     new SwingWorker<KnightTester, Void>() {
       @Override protected KnightTester doInBackground () {
-        return KnightTester.create(knight, island.scene);
+        return KnightTester.create(knight, island.scene, SHARED_CANVAS ? _canvas : null);
       }
       @Override protected void done () {
         try {
           KnightTester tester = get();
+          if (SHARED_CANVAS) {
+            Component view = tester.embed(_frame, () -> showView(EDITOR_VIEW), () -> {
+              endTest(handover, loading, null);
+              retire(tester.getRenderer());
+            });
+            // the test takes up the whole window
+            _sidebar.setVisible(false);
+            _canvas.embedGuest(tester.getCanvas(), view);
+            _views.validate();
+            return;
+          }
           _canvas.releaseCurrent();
           Component[] view = new Component[1];
           view[0] = tester.embed(_frame, () -> showView(TEST_VIEW), () -> {
@@ -379,6 +399,11 @@ public class SilverweaveTool extends ModelTool
   protected void endTest (Handover handover, Component loading, Component test)
   {
     handover.end();
+    if (SHARED_CANVAS) {
+      _canvas.takeBack();
+      SharedGLState.invalidate(_renderer);
+      _sidebar.setVisible(true);
+    }
     showView(EDITOR_VIEW);
     _views.remove(loading);
     if (test != null) {
@@ -394,6 +419,27 @@ public class SilverweaveTool extends ModelTool
     _now.value = System.currentTimeMillis();
     _canvas.resume();
     _canvas.requestFocusInWindow();
+  }
+
+  /**
+   * Has what a test session left in our OpenGL context deleted as it's garbage collected, which
+   * otherwise nothing would do.
+   */
+  protected void retire (Renderer renderer)
+  {
+    if (renderer.getWidth() == 0) {
+      // it never got to start
+      return;
+    }
+    // this also has it let go of what it last used. it's done with, so our own state comes after
+    SharedGLState.invalidate(renderer);
+    SharedGLState.invalidate(_renderer);
+    _retired.add(renderer);
+
+    // most of what it takes up isn't on the heap, so it could be long until the next collection
+    Timer timer = new Timer(RETIRE_DELAY, e -> System.gc());
+    timer.setRepeats(false);
+    timer.start();
   }
 
   /**
@@ -1089,6 +1135,9 @@ public class SilverweaveTool extends ModelTool
     easeCamera(elapsed);
     turnKnight(elapsed);
     super.updateView(elapsed);
+    for (Renderer renderer : _retired) {
+      renderer.cleanup();
+    }
   }
 
   @Override
@@ -1188,12 +1237,6 @@ public class SilverweaveTool extends ModelTool
   /** Shown while the editor starts up, or null once it's gone. */
   protected LoadingScreen _loading;
 
-  /** How long the loading screen stays up after everything is in, in milliseconds. */
-  protected static final int LOADING_GRACE = 500;
-
-  /** How long the randomize button stays disabled after each use, in milliseconds. */
-  protected static final int RANDOMIZE_COOLDOWN = 2000;
-
   /** Knight's current wear. */
   protected Loadout _loadout;
 
@@ -1205,10 +1248,6 @@ public class SilverweaveTool extends ModelTool
 
   /** The search over every item, brought up with CTRL+K. */
   protected ItemSearch _search;
-
-  /** The modifiers looked at for the search shortcut, which must be CTRL alone. */
-  protected static final int SEARCH_MODIFIERS = KeyEvent.CTRL_DOWN_MASK | KeyEvent.SHIFT_DOWN_MASK |
-    KeyEvent.ALT_DOWN_MASK | KeyEvent.META_DOWN_MASK | KeyEvent.ALT_GRAPH_DOWN_MASK;
 
   protected ItemCatalog _catalog;
 
@@ -1231,17 +1270,11 @@ public class SilverweaveTool extends ModelTool
   /** The camera motion requested by the view controls that's yet to be made. */
   protected float _easeAzimuth, _easeElevation, _easeDistance;
 
-  /** How quickly the camera catches up with the view controls: the higher, the snappier. */
-  protected static final float CAMERA_EASING = 14f;
-
   /** Whether the knight is spinning. */
   protected boolean _microwave;
 
   /** How far the knight is turned from facing front, in radians. */
   protected float _knightAngle;
-
-  /** How fast the knight spins in microwave mode, in radians per second: a turn takes 12. */
-  protected static final float MICROWAVE_SPEED = FloatMath.TWO_PI / 12f;
 
   /** The layer the panels over the view are drawn in. */
   protected ViewOverlays _overlays;
@@ -1288,6 +1321,36 @@ public class SilverweaveTool extends ModelTool
 
   protected Model _skybox;
 
+  /** Holds the editor and, during a test session, its loading screen and view. */
+  protected final JPanel _views = new JPanel(new CardLayout());
+
+  /** The editor's menu, which isn't in the window during a test session. */
+  protected JMenuBar _menubar;
+
+  /** The renderers of past test sessions that shared our context. */
+  protected final List<Renderer> _retired = new ArrayList<>();
+
+  /** Whether there's a test session, or one is starting. */
+  protected boolean _testing;
+
+  /** Whether a knight rebuild is scheduled. */
+  protected boolean _updatePending;
+
+  /** Paces the view's frames, in place of the tool's own limiter. */
+  protected FrameLimiter _frameLimiter;
+
+  protected static Preferences _prefs = Preferences.userNodeForPackage(SilverweaveTool.class);
+
+  /** Whether test sessions draw to the editor's own canvas. On macOS, a second one in the same
+   * window stays invisible. */
+  protected static final boolean SHARED_CANVAS = SystemUtil.isMac();
+
+  /** How long after a test session to collect what it left, in milliseconds. */
+  protected static final int RETIRE_DELAY = 3000;
+
+  protected static final String EDITOR_VIEW = "editor", LOADING_VIEW = "loading",
+    TEST_VIEW = "test";
+
   /** The directory holding the skyboxes, and the models a skybox directory may hold. */
   protected static final String SKYBOX_DIR = "world/skybox";
   protected static final String[] SKYBOX_FILES = { "skybox.dat", "model.dat" };
@@ -1317,23 +1380,21 @@ public class SilverweaveTool extends ModelTool
   protected static final float MIN_ZOOM_FACTOR = 0.35f, START_ZOOM_FACTOR = 0.45f,
     MAX_ZOOM_FACTOR = 1.1f;
 
-  /** Holds the editor and, during a test session, its loading screen and view. */
-  protected final JPanel _views = new JPanel(new CardLayout());
-  protected static final String EDITOR_VIEW = "editor", LOADING_VIEW = "loading",
-    TEST_VIEW = "test";
+  /** How fast the knight spins in microwave mode, in radians per second: a turn takes 12. */
+  protected static final float MICROWAVE_SPEED = FloatMath.TWO_PI / 12f;
 
-  /** The editor's menu, which isn't in the window during a test session. */
-  protected JMenuBar _menubar;
+  /** How quickly the camera catches up with the view controls: the higher, the snappier. */
+  protected static final float CAMERA_EASING = 14f;
 
-  /** Whether there's a test session, or one is starting. */
-  protected boolean _testing;
+  /** The modifiers looked at for the search shortcut, which must be CTRL alone. */
+  protected static final int SEARCH_MODIFIERS = KeyEvent.CTRL_DOWN_MASK | KeyEvent.SHIFT_DOWN_MASK |
+    KeyEvent.ALT_DOWN_MASK | KeyEvent.META_DOWN_MASK | KeyEvent.ALT_GRAPH_DOWN_MASK;
 
-  /** Whether a knight rebuild is scheduled. */
-  protected boolean _updatePending;
+  /** How long the loading screen stays up after everything is in, in milliseconds. */
+  protected static final int LOADING_GRACE = 500;
 
-  /** Paces the view's frames, in place of the tool's own limiter. */
-  protected FrameLimiter _frameLimiter;
-  protected static Preferences _prefs = Preferences.userNodeForPackage(SilverweaveTool.class);
+  /** How long the randomize button stays disabled after each use, in milliseconds. */
+  protected static final int RANDOMIZE_COOLDOWN = 2000;
 
   /** Knight model where everything is put on. */
   public static final String KNIGHT_MODEL = "character/pc/model.dat";

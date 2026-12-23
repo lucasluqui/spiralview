@@ -116,17 +116,10 @@ public class SteppingArticulated extends Articulated
       return;
     }
     Scene scene = getScene();
-    boolean spawned;
     if (scene != null) {
-      spawned = scene.spawnTransient(effect, _world) != null;
+      scene.spawnTransient(effect, _world);
     } else {
-      Function spawner = ScopeUtil.resolve(this, "spawnTransient", Function.NULL);
-      spawned = spawner != Function.NULL && spawner.call(effect, _world) != null;
-    }
-    if (!_reported) {
-      _reported = true;
-      log.info("Knight step effect.", "effect", effect.getName(), "inScene", scene != null,
-        "spawned", spawned);
+      ScopeUtil.resolve(this, "spawnTransient", Function.NULL).call(effect, _world);
     }
   }
 
@@ -139,15 +132,12 @@ public class SteppingArticulated extends Articulated
     return (parent instanceof Model) ? ((Model)parent).getScene(this) : null;
   }
 
-  /** The longest time and distance between steps for the second to count as a short step. */
-  protected static final long SHORT_STEP_INTERVAL = 800L;
-  protected static final float SHORT_STEP_DISTANCE = 0.4f;
-
-  /** Whether the first step has been reported in the log, for troubleshooting. */
-  protected static boolean _reported;
-
   protected final Transform3D _step = new Transform3D(Transform3D.RIGID);
   protected final Transform3D _world = new Transform3D();
   protected final Transform3D _lastStep = new Transform3D();
   protected long _lastStepTime;
+
+  /** The longest time and distance between steps for the second to count as a short step. */
+  protected static final long SHORT_STEP_INTERVAL = 800L;
+  protected static final float SHORT_STEP_DISTANCE = 0.4f;
 }
