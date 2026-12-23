@@ -27,6 +27,29 @@ public class LoadingScreen
    */
   public LoadingScreen (Image icon, String title, String status)
   {
+    _status = Theme.muted(status, 12.5f);
+    JPanel panel = createPanel(icon, title, _status);
+
+    // a focusable frame rather than a plain window: Windows only lets an application bring its
+    // windows to the front while it holds the foreground, which an unfocused window gives up
+    _window = new JFrame(title);
+    _window.setUndecorated(true);
+    _window.setContentPane(panel);
+    _window.setAlwaysOnTop(true);
+    if (icon != null) {
+      _window.setIconImage(icon);
+    }
+    // where the application window goes: the screen, minus the task bar
+    _window.setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
+  }
+
+  /**
+   * Creates what the loading screen shows, which can also go inside a window.
+   *
+   * @param icon the icon to show, or null.
+   */
+  public static JPanel createPanel (Image icon, String title, JLabel status)
+  {
     JPanel panel = new JPanel();
     panel.setBackground(Theme.BACKGROUND);
     panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
@@ -42,24 +65,12 @@ public class LoadingScreen
     name.setForeground(Theme.TEXT);
     panel.add(centered(name));
     panel.add(Box.createVerticalStrut(6));
-    _status = Theme.muted(status, 12.5f);
-    panel.add(centered(_status));
+    panel.add(centered(status));
     panel.add(Box.createVerticalStrut(16));
     JProgressBar progress = SlimProgressBarUI.create(Theme.SIDE_ACCENT, 180, true);
     panel.add(centered(progress));
     panel.add(Box.createVerticalGlue());
-
-    // a focusable frame rather than a plain window: Windows only lets an application bring its
-    // windows to the front while it holds the foreground, which an unfocused window gives up
-    _window = new JFrame(title);
-    _window.setUndecorated(true);
-    _window.setContentPane(panel);
-    _window.setAlwaysOnTop(true);
-    if (icon != null) {
-      _window.setIconImage(icon);
-    }
-    // where the application window goes: the screen, minus the task bar
-    _window.setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
+    return panel;
   }
 
   public void show ()

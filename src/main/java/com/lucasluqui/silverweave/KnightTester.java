@@ -2,21 +2,26 @@ package com.lucasluqui.silverweave;
 
 import java.awt.AWTEvent;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.EventQueue;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GraphicsConfiguration;
+import java.awt.KeyboardFocusManager;
 import java.awt.Toolkit;
+import java.awt.event.AWTEventListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
-import java.awt.GraphicsEnvironment;
-import java.io.File;
-import java.io.FileInputStream;
+import java.beans.PropertyChangeListener;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
 import java.util.prefs.Preferences;
 
@@ -26,6 +31,11 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+
+import com.google.inject.Guice;
+import com.google.inject.Injector;
+import com.google.inject.Singleton;
 
 import com.threerings.config.ConfigGroup;
 import com.threerings.crowd.client.LocationAdapter;
@@ -47,26 +57,24 @@ import com.threerings.tudey.config.ActorConfig;
 import com.threerings.tudey.config.ActorSpriteConfig;
 import com.threerings.tudey.data.TudeySceneConfig;
 import com.threerings.tudey.data.TudeySceneModel;
+import com.threerings.tudey.tools.ToolServer;
 import com.threerings.tudey.tools.TudeyTool;
-import com.threerings.util.ToolUtil;
 
 import com.lucasluqui.silverweave.model.KnightModel;
 import com.lucasluqui.silverweave.ui.Glyph;
-import com.lucasluqui.silverweave.ui.LoadingScreen;
 import com.lucasluqui.silverweave.ui.Overlay;
 import com.lucasluqui.silverweave.ui.OverlayButton;
 import com.lucasluqui.silverweave.ui.ViewOverlays;
 import com.lucasluqui.silverweave.ui.Theme;
-import com.lucasluqui.spiralview.ViewKL;
-import com.lucasluqui.util.ImageUtil;
 
 import static com.lucasluqui.silverweave.Log.log;
 
 /**
  * A test session in which the user walks around a level as the knight they put together.
  *
- * <p>Runs in its own process (launched by {@link SilverweaveTool}), with the knight model reference
- * handed over in an exported file named on the command line.
+ * <p>An application of its own, with its own managers, server and OpenGL context, but shown inside
+ * the window of {@link SilverweaveTool} rather than in one of its own. Only one of the two views may
+ * be drawing at a time.
  */
 public class KnightTester extends TudeyTool
 {
@@ -80,70 +88,158 @@ public class KnightTester extends TudeyTool
   protected static final float GAME_SPEED = 5f;
   protected static final int GAME_COLLISION_FLAGS = 4, GAME_COLLISION_MASK = 43;
 
-  /** The level the knight is tested in if none is given. */
-  public static final String DEFAULT_SCENE = "/silverweave/islands/torpor-titan/scene.dat";
-
-  /** The line the tester prints once its window is up, so the editor can step aside. */
-  public static final String SHOWN_SIGNAL = "silverweave: tester shown";
-
-  protected static final String LOG_FILE = "silverweave-test.log";
-
   /**
-   * The program entry point.
-   *
-   * @param args the path of the file holding the knight's model reference, then the classpath
-   * resource path of the island's level.
+   * Creates a test session. Call from a background thread, during a {@link
+   * Handover}.
    */
-  static void main (String[] args)
+  public static KnightTester create (ConfigReference<ModelConfig> knight, String scene)
   {
-    ViewKL.setupLAF();
-    LoadingScreen loading = new LoadingScreen(
-      ImageUtil.loadImageWithinJar("/img/icon-silverweave-test.png"), "Test Loadout",
-      "Loading...");
-    loading.show();
-    // tell the editor, which hides itself now that this has a window up in its place
-    System.out.println(SHOWN_SIGNAL);
-    System.out.flush();
-    // a log of its own, so the editor's isn't overwritten (after the signal, as this takes over
-    // the output)
-    ToolUtil.configureLog(LOG_FILE);
-    KnightTester tester = new KnightTester(args.length > 0 ? new File(args[0]) : null,
-      args.length > 1 ? args[1] : DEFAULT_SCENE);
-    tester._loading = loading;
-    // shown from the event thread: showing the window starts the render loop there, which
-    // deadlocks with a window being shown from any other thread
-    EventQueue.invokeLater(tester::startup);
+    // the application adds a focus listener that would outlive it
+    KeyboardFocusManager focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+    List<PropertyChangeListener> before =
+      Arrays.asList(focus.getPropertyChangeListeners("focusOwner"));
+    KnightTester tester = new KnightTester(knight, scene);
+    for (PropertyChangeListener listener : focus.getPropertyChangeListeners("focusOwner")) {
+      if (!before.contains(listener)) {
+        tester._focusListeners.add(listener);
+      }
+    }
+    return tester;
   }
 
-  public KnightTester (File knight, String scene)
+  /**
+   * @param knight the knight's model reference.
+   * @param scene the classpath resource path of the island's level.
+   */
+  protected KnightTester (ConfigReference<ModelConfig> knight, String scene)
   {
     super("silverweave");
     _knight = knight;
     _scene = scene;
-    _frame.setTitle(_msgs.get("m.test_title"));
-    _frame.setIconImage(ImageUtil.loadImageWithinJar("/img/icon-silverweave-test.png"));
     for (Component comp : _frame.getContentPane().getComponents()) {
       if (comp instanceof LogPanel) {
         _frame.getContentPane().remove(comp);
+        // it listens to the log until told that it's gone
+        comp.removeNotify();
       }
     }
-    _frame.setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
-    _frame.setExtendedState(_frame.getExtendedState() | JFrame.MAXIMIZED_BOTH);
-
-    // escape ends the test (the scene controller would otherwise leave the level, showing nothing)
-    Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
-      KeyEvent key = (KeyEvent)event;
-      if (key.getID() == KeyEvent.KEY_PRESSED && key.getKeyCode() == KeyEvent.VK_ESCAPE) {
-        key.consume();
-        EventQueue.invokeLater(this::shutdown);
-      }
-    }, AWTEvent.KEY_EVENT_MASK);
 
     // the canvas consults these debugging overlays, which stay off
     _showGrid = new JCheckBoxMenuItem();
     _showBounds = new JCheckBoxMenuItem();
     _showCompass = new JCheckBoxMenuItem();
     _showStats = new JCheckBoxMenuItem();
+  }
+
+  /**
+   * Moves the session into another application's window, which starts it once the returned
+   * component is added there.
+   *
+   * @param host the window it's going to be in.
+   * @param ready called once the level is up and the session can be shown.
+   * @param ended called once the session is over and has let go of everything but the component,
+   * which should then be removed.
+   */
+  public Component embed (JFrame host, Runnable ready, Runnable ended)
+  {
+    Container view = _canvas.getParent();
+    _frame.remove(view);
+    _frame.dispose();
+    _frame = host;
+    _ready = ready;
+    _ended = ended;
+
+    // the window may be on a display with another scale than the one we figured we'd be on
+    GraphicsConfiguration config = host.getGraphicsConfiguration();
+    if (config != null) {
+      _scale = Math.max(1f, (float)config.getDefaultTransform().getScaleX());
+      _root.setScale(_scale);
+    }
+
+    // escape ends the test (the scene controller would otherwise leave the level, showing nothing)
+    Toolkit.getDefaultToolkit().addAWTEventListener(_escapeListener, AWTEvent.KEY_EVENT_MASK);
+    return view;
+  }
+
+  /**
+   * Ends the session, leaving the application it's shown in running.
+   */
+  @Override
+  public void shutdown ()
+  {
+    if (_over) {
+      return;
+    }
+    if (!_dismissing && !_leaving) {
+      // still logging on, which doesn't take being interrupted well: leave on arrival instead (or
+      // when asked again, or after a while, in case it never gets there)
+      _leaving = true;
+      Timer timer = new Timer(LEAVE_TIMEOUT, e -> shutdown());
+      timer.setRepeats(false);
+      timer.start();
+      return;
+    }
+    _over = true;
+    _canvas.pause();
+    // what follows deletes things from the context, and some of them right away
+    _canvas.makeCurrent();
+
+    Toolkit.getDefaultToolkit().removeAWTEventListener(_escapeListener);
+    KeyboardFocusManager focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+    for (PropertyChangeListener listener : _focusListeners) {
+      focus.removePropertyChangeListener("focusOwner", listener);
+    }
+    _keymgr.reset();
+    focus.removeKeyEventDispatcher(_keymgr);
+    if (_overlays != null) {
+      _overlays.dispose();
+    }
+
+    // each on its own, so that a session that failed halfway still gives the window back
+    attempt(() -> {
+      // while there are still sounds and an interface to take the level out of
+      _locdir.leavePlace();
+      setView(null);
+    });
+    attempt(this::willShutdown);
+    attempt(_server::queueShutdown);
+
+    // the server and client wind down through the event queue
+    EventQueue.invokeLater(() -> EventQueue.invokeLater(() -> {
+      _canvas.destroyContext();
+      _ended.run();
+    }));
+  }
+
+  protected static void attempt (Runnable step)
+  {
+    try {
+      step.run();
+    } catch (RuntimeException | LinkageError e) {
+      log.warning("Trouble ending the test session.", e);
+    }
+  }
+
+  @Override
+  protected void initSharedManagers ()
+  {
+    // called from the superclass constructor. as the superclass does it, but for the server's class
+    _client = new Client(null, getRunQueue());
+    Injector injector = Guice.createInjector(new ToolServer.ToolModule(_client) {
+      @Override protected void configure () {
+        super.configure();
+        bind(ToolServer.class).to(TesterServer.class);
+      }
+    });
+    _server = injector.getInstance(ToolServer.class);
+    try {
+      _server.init(injector);
+    } catch (Exception e) {
+      throw new RuntimeException("Failed to initialize the test server.", e);
+    }
+    _rsrcmgr = _server.getResourceManager();
+    _cfgmgr = _server.getConfigManager();
+    _colorpos = _server.getColorPository();
   }
 
   @Override
@@ -230,6 +326,10 @@ public class KnightTester extends TudeyTool
   {
     _frameLimiter.frameStarted();
     super.updateView(elapsed);
+    if (_ready != null && _entered) {
+      // drawn before it's shown too, so that the level's models and textures are in by then
+      renderView();
+    }
   }
 
   @Override
@@ -371,10 +471,7 @@ public class KnightTester extends TudeyTool
     _entered = true;
     try {
       _knightModel = KnightModel.prepare(_cfgmgr, SilverweaveTool.KNIGHT_MODEL);
-      ConfigReference<ModelConfig> knight = readKnight();
-      if (knight != null) {
-        applyKnight(knight);
-      }
+      applyKnight(_knight);
       TudeySceneModel scene = readScene();
       scene.init(_cfgmgr);
       scene.setPlaceConfig(new TudeySceneConfig());
@@ -444,26 +541,28 @@ public class KnightTester extends TudeyTool
   }
 
   /**
-   * Takes down the loading screen, leaving the level a moment to load its models.
+   * Has the session shown, leaving the level a moment to load its models.
    */
   protected void dismissLoading ()
   {
-    if (_loading != null) {
-      _loading.dismiss(LOADING_GRACE, _frame);
-      _loading = null;
+    if (_dismissing) {
+      return;
     }
-  }
-
-  @SuppressWarnings("unchecked")
-  protected ConfigReference<ModelConfig> readKnight ()
-    throws IOException
-  {
-    if (_knight == null) {
-      return null;
+    _dismissing = true;
+    if (_leaving) {
+      EventQueue.invokeLater(this::shutdown);
+      return;
     }
-    try (BinaryImporter in = new BinaryImporter(new FileInputStream(_knight))) {
-      return (ConfigReference<ModelConfig>)in.readObject();
-    }
+    Timer timer = new Timer(LOADING_GRACE, e -> {
+      Runnable ready = _ready;
+      _ready = null;
+      if (!_over) {
+        ready.run();
+        _canvas.requestFocusInWindow();
+      }
+    });
+    timer.setRepeats(false);
+    timer.start();
   }
 
   protected TudeySceneModel readScene ()
@@ -663,8 +762,29 @@ public class KnightTester extends TudeyTool
     protected boolean _cameraHeld;
   }
 
-  /** The file holding the knight's model reference. */
-  protected final File _knight;
+  /**
+   * The session's server, which leaves nothing behind in the process when it shuts down.
+   */
+  @Singleton
+  protected static class TesterServer extends ToolServer
+  {
+    @Override
+    protected void invokerDidShutdown ()
+    {
+      super.invokerDidShutdown();
+      // left running otherwise, as servers normally exit the process
+      _authInvoker.shutdown();
+    }
+
+    @Override
+    protected void registerSignalHandlers (Injector injector)
+    {
+      // those asking the process to end are for the editor
+    }
+  }
+
+  /** The knight's model reference. */
+  protected final ConfigReference<ModelConfig> _knight;
 
   /** The classpath resource path of the level the knight is tested in. */
   protected final String _scene;
@@ -672,10 +792,29 @@ public class KnightTester extends TudeyTool
   /** The knight model config, held so that the config manager keeps our version of it. */
   protected ModelConfig _knightModel;
 
-  /** Shown while the test starts up, or null once it's gone. */
-  protected LoadingScreen _loading;
+  /** Called once the session can be shown (null after that) and once it's over. */
+  protected Runnable _ready, _ended;
 
-  /** How long the loading screen stays up after entering the level, in milliseconds. */
+  /** Whether the session is about to be shown, whether it's to end before that, and whether it's
+   * over. */
+  protected boolean _dismissing, _leaving, _over;
+
+  /** How long to wait for a session that's to end to finish starting, in milliseconds. */
+  protected static final int LEAVE_TIMEOUT = 5000;
+
+  /** Ends the session on escape. */
+  protected final AWTEventListener _escapeListener = event -> {
+    KeyEvent key = (KeyEvent)event;
+    if (key.getID() == KeyEvent.KEY_PRESSED && key.getKeyCode() == KeyEvent.VK_ESCAPE) {
+      key.consume();
+      EventQueue.invokeLater(this::shutdown);
+    }
+  };
+
+  /** The focus listeners the application added, to be removed after. */
+  protected final List<PropertyChangeListener> _focusListeners = new ArrayList<>();
+
+  /** How long the level is drawn out of sight after entering it, in milliseconds. */
   protected static final int LOADING_GRACE = 1000;
 
   /** The button muting and unmuting the music, and whether the music is muted. */

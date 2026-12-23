@@ -90,6 +90,17 @@ public class ViewOverlays
   }
 
   /**
+   * Let go of the layer once its view is gone for good.
+   */
+  public void dispose ()
+  {
+    hideTooltip();
+    synchronized (LAYERS) {
+      LAYERS.remove(this);
+    }
+  }
+
+  /**
    * Returns the canvas the panels are drawn over.
    */
   public Component getView ()

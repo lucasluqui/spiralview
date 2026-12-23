@@ -1,6 +1,7 @@
 package com.lucasluqui.silverweave;
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.EventQueue;
@@ -15,18 +16,13 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -59,7 +55,6 @@ import javax.swing.filechooser.FileSystemView;
 import com.lucasluqui.silverweave.code.Code;
 import com.threerings.config.ConfigReference;
 import com.threerings.config.Parameter;
-import com.threerings.export.BinaryExporter;
 import com.threerings.export.BinaryImporter;
 import com.threerings.math.Box;
 import com.threerings.math.FloatMath;
@@ -138,7 +133,13 @@ public class SilverweaveTool extends ModelTool
       }
     }
 
-    JMenuBar menubar = new JMenuBar();
+    // test sessions take the editor's place in the window while they run
+    Component editor = _canvas.getParent();
+    _frame.getContentPane().remove(editor);
+    _views.add(editor, EDITOR_VIEW);
+    _frame.getContentPane().add(_views, BorderLayout.CENTER);
+
+    JMenuBar menubar = _menubar = new JMenuBar();
     _frame.setJMenuBar(menubar);
 
     JMenu file = createMenu("file", KeyEvent.VK_F);
@@ -318,95 +319,86 @@ public class SilverweaveTool extends ModelTool
   @Override
   public void testKnight (Island island)
   {
-    if (_catalog == null || _testProcess != null) {
+    if (_catalog == null || _testing) {
       return;
     }
-    try {
-      // hand the knight over in a file, since its model reference can be large
-      File knight = File.createTempFile("silverweave-knight", ".dat");
-      knight.deleteOnExit();
-      try (BinaryExporter out = new BinaryExporter(new FileOutputStream(knight))) {
-        out.writeObject(_loadout.createModelReference(KNIGHT_MODEL));
-      }
-      // its output is passed along, watching for word that its window is up
-      _testProcess = new ProcessBuilder(createTestCommand(knight, island))
-        .directory(new File(System.getProperty("user.dir")))
-        .redirectInput(ProcessBuilder.Redirect.INHERIT)
-        .redirectError(ProcessBuilder.Redirect.INHERIT)
-        .start();
-      _sidebar.setTestRunning(true);
-      watchTestOutput(_testProcess);
-      _testProcess.onExit().thenRun(() -> EventQueue.invokeLater(() -> {
-        _testProcess = null;
-        _sidebar.setTestRunning(false);
-        knight.delete();
-        // back from testing
-        if (!_frame.isVisible()) {
-          _frame.setVisible(true);
-          _frame.toFront();
-        }
-      }));
-    } catch (IOException e) {
-      log.warning("Failed to launch the test session.", e);
-      JOptionPane.showMessageDialog(_frame, "Couldn't start the test session.\n" + e.getMessage(),
-        "Test Loadout", JOptionPane.ERROR_MESSAGE);
+    _testing = true;
+    _sidebar.setTestRunning(true);
+    if (_search.isOpen()) {
+      _search.close();
     }
+
+    // the editor stays in the window, out of sight and without drawing. its menu goes away, as the
+    // shortcuts would still work
+    _canvas.pause();
+    _frame.setJMenuBar(null);
+    _frame.setTitle(_msgs.get("m.test_title"));
+    JPanel loading = LoadingScreen.createPanel(
+      ImageUtil.loadImageWithinJar("/img/icon-silverweave-test.png"), "Test Loadout",
+      Theme.muted("Loading...", 12.5f));
+    loading.setFocusable(true);
+    _views.add(loading, LOADING_VIEW);
+    showView(LOADING_VIEW);
+    loading.requestFocusInWindow();
+
+    ConfigReference<ModelConfig> knight = _loadout.createModelReference(KNIGHT_MODEL);
+    Handover handover = new Handover();
+    new SwingWorker<KnightTester, Void>() {
+      @Override protected KnightTester doInBackground () {
+        return KnightTester.create(knight, island.scene);
+      }
+      @Override protected void done () {
+        try {
+          KnightTester tester = get();
+          _canvas.releaseCurrent();
+          Component[] view = new Component[1];
+          view[0] = tester.embed(_frame, () -> showView(TEST_VIEW), () -> {
+            endTest(handover, loading, view[0]);
+          });
+          _views.add(view[0], TEST_VIEW);
+          _views.validate();
+        } catch (InterruptedException | ExecutionException | RuntimeException e) {
+          Throwable cause = e.getCause() == null ? e : e.getCause();
+          log.warning("Failed to start the test session.", cause);
+          endTest(handover, loading, null);
+          JOptionPane.showMessageDialog(_frame, "Couldn't start the test session.\n" +
+            cause.getMessage(), "Test Loadout", JOptionPane.ERROR_MESSAGE);
+        }
+      }
+    }.execute();
   }
 
   /**
-   * Passes the test session's output along, and hides the editor once the session has a window
-   * up in its place, so that only one of them sits in the task bar.
+   * Goes back to the editor after a test session.
+   *
+   * @param test the session's view, or null if it didn't get to have one.
    */
-  protected void watchTestOutput (Process process)
+  protected void endTest (Handover handover, Component loading, Component test)
   {
-    Thread thread = new Thread(() -> {
-      try (BufferedReader in = new BufferedReader(new InputStreamReader(
-          process.getInputStream(), StandardCharsets.UTF_8))) {
-        for (String line; (line = in.readLine()) != null; ) {
-          if (line.equals(KnightTester.SHOWN_SIGNAL)) {
-            EventQueue.invokeLater(() -> {
-              if (process.isAlive()) {
-                _frame.setVisible(false);
-              }
-            });
-          } else {
-            System.out.println(line);
-          }
-        }
-      } catch (IOException e) {
-        // the session ended
-      }
-    }, "Silverweave test output");
-    thread.setDaemon(true);
-    thread.start();
+    handover.end();
+    showView(EDITOR_VIEW);
+    _views.remove(loading);
+    if (test != null) {
+      _views.remove(test);
+    }
+    _frame.setJMenuBar(_menubar);
+    _frame.setTitle(_msgs.get("m.title"));
+    _frame.revalidate();
+    _sidebar.setTestRunning(false);
+    _testing = false;
+
+    // carry on from where the view stopped, rather than catching up on the time since
+    _now.value = System.currentTimeMillis();
+    _canvas.resume();
+    _canvas.requestFocusInWindow();
   }
 
   /**
-   * Creates the command that runs the tester in a new JVM set up like this one.
+   * Shows one of the views that share the window.
    */
-  protected List<String> createTestCommand (File knight, Island island)
+  protected void showView (String view)
   {
-    List<String> command = new ArrayList<>();
-    command.add(ProcessHandle.current().info().command().orElse(
-      Paths.get(System.getProperty("java.home"), "bin", "java").toString()));
-    long maxMemory = Runtime.getRuntime().maxMemory();
-    if (maxMemory != Long.MAX_VALUE) {
-      command.add("-Xmx" + (maxMemory / (1024 * 1024)) + "m");
-    }
-    for (String property : FORWARDED_PROPERTIES) {
-      String value = System.getProperty(property);
-      if (value != null) {
-        command.add("-D" + property + "=" + value);
-      }
-    }
-    // its output comes through a pipe, which is read as UTF-8
-    command.add("-Dstdout.encoding=UTF-8");
-    command.add("-cp");
-    command.add(System.getProperty("java.class.path"));
-    command.add(KnightTester.class.getName());
-    command.add(knight.getAbsolutePath());
-    command.add(island.scene);
-    return command;
+    ((CardLayout)_views.getLayout()).show(_views, view);
   }
 
   /**
@@ -679,9 +671,9 @@ public class SilverweaveTool extends ModelTool
       _search.close();
       return true;
     }
-    // not from dialogs the editor has up
-    if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() != _frame ||
-        _catalog == null) {
+    // not from dialogs the editor has up, nor test sessions
+    if (_testing || _catalog == null ||
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() != _frame) {
       return false;
     }
     _search.open();
@@ -1274,13 +1266,16 @@ public class SilverweaveTool extends ModelTool
   protected static final float MIN_ZOOM_FACTOR = 0.35f, START_ZOOM_FACTOR = 0.45f,
     MAX_ZOOM_FACTOR = 1.1f;
 
-  /** System properties forwarded to the knight tester. */
-  protected static final String[] FORWARDED_PROPERTIES = {
-    "appdir", "resource_dir", "java.library.path", "file.encoding", "sun.java2d.uiScale",
-    "org.lwjgl.opengl.contextAPI" };
+  /** Holds the editor and, during a test session, its loading screen and view. */
+  protected final JPanel _views = new JPanel(new CardLayout());
+  protected static final String EDITOR_VIEW = "editor", LOADING_VIEW = "loading",
+    TEST_VIEW = "test";
 
-  /** Running test session, if any. */
-  protected Process _testProcess;
+  /** The editor's menu, which isn't in the window during a test session. */
+  protected JMenuBar _menubar;
+
+  /** Whether there's a test session, or one is starting. */
+  protected boolean _testing;
 
   /** Whether a knight rebuild is scheduled. */
   protected boolean _updatePending;

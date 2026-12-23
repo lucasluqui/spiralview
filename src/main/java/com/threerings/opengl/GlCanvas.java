@@ -41,6 +41,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.event.MouseInputAdapter;
 
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.awt.AWTGLCanvas;
 import org.lwjgl.opengl.awt.GLData;
 import org.lwjgl.system.Platform;
@@ -177,6 +178,40 @@ public class GlCanvas extends JPanel
   }
 
   /**
+   * spiralview: stops drawing frames, leaving the context as it is (and current), so that another
+   * canvas can have the thread to itself for a while.
+   */
+  public void pause ()
+  {
+    _updater = null;
+  }
+
+  /**
+   * spiralview: goes back to drawing frames after {@link #pause}.
+   */
+  public void resume ()
+  {
+    if (_updater == null && _awtCanvas.isDisplayable()) {
+      startUpdating();
+    }
+  }
+
+  /**
+   * spiralview: stops drawing for good and deletes the context along with everything in it. For
+   * canvases taken out of a window that stays up; lwjgl3-awt only forgets about the context. Call
+   * before removing the canvas.
+   */
+  public void destroyContext ()
+  {
+    pause();
+    try {
+      _awtCanvas.deleteContext();
+    } catch (AWTException e) {
+      log.warning("Failed to delete the GL context.", e);
+    }
+  }
+
+  /**
    * Shuts down the canvas.
    */
   public void shutdown ()
@@ -259,7 +294,9 @@ public class GlCanvas extends JPanel
   {
     _updater = new Runnable() {
       public void run () {
-        if (_updater != null) {
+        // spiralview: only the latest, or one still queued when the canvas was paused would run
+        // alongside the one started when it was resumed
+        if (_updater == this) {
           updateFrame();
           EventQueue.invokeLater(this);
         }
@@ -344,7 +381,7 @@ public class GlCanvas extends JPanel
       }
     }
     @Override public void initGL () {
-      GL.createCapabilities();
+      _capabilities = GL.createCapabilities();
       GlCanvas.this.didInit();
     }
     @Override public void paintGL () {
@@ -356,6 +393,11 @@ public class GlCanvas extends JPanel
     }
     public void lockContext () { beforeRender(); }
     public void unlockContext () { afterRender(); }
+
+    @Override protected void beforeRender () {
+      super.beforeRender();
+      useCapabilities();
+    }
 
     // spiralview: the following hold the surface only for as long as they need it
 
@@ -378,9 +420,7 @@ public class GlCanvas extends JPanel
       }
       platformCanvas.lock();
       try {
-        if (!platformCanvas.isCurrent(context) && !platformCanvas.makeCurrent(context)) {
-          throw new AWTException("Failed to make the GL context current");
-        }
+        attachContext();
       } finally {
         platformCanvas.unlock();
       }
@@ -438,14 +478,57 @@ public class GlCanvas extends JPanel
     {
       platformCanvas.lock();
       try {
-        if (!platformCanvas.isCurrent(context) && !platformCanvas.makeCurrent(context)) {
-          throw new AWTException("Failed to make the GL context current");
-        }
+        attachContext();
         paintGL();
       } finally {
         platformCanvas.unlock();
       }
     }
+
+    /**
+     * Deletes the context, if there is one.
+     */
+    public void deleteContext ()
+      throws AWTException
+    {
+      if (context == 0L || !isDisplayable()) {
+        return;
+      }
+      clearContext();
+      platformCanvas.deleteContext(context);
+      context = 0L;
+      initCalled = false;
+      _capabilities = null;
+    }
+
+    /**
+     * Makes the context current if it isn't already. The surface must be locked.
+     */
+    protected void attachContext ()
+      throws AWTException
+    {
+      if (platformCanvas.isCurrent(context)) {
+        return;
+      }
+      if (!platformCanvas.makeCurrent(context)) {
+        throw new AWTException("Failed to make the GL context current");
+      }
+      useCapabilities();
+    }
+
+    /**
+     * Has LWJGL go by our context's capabilities, which it keeps per thread rather than per
+     * context: another canvas may have been using this thread.
+     */
+    protected void useCapabilities ()
+    {
+      if (_capabilities != null) {
+        GL.setCapabilities(_capabilities);
+      }
+    }
+
+    /** What our context can do, once it's been set up. */
+    protected GLCapabilities _capabilities;
   }
 
   /** The lwjgl3-awt GL canvas that provides the actual OpenGL surface. */
@@ -455,7 +538,7 @@ public class GlCanvas extends JPanel
    * AWTGLCanvas#render}, which picks up the framebuffer's size. */
   protected int _renderedWidth, _renderedHeight;
 
-  /** Whether or not the mouse is over the component. */
+  /** Whether the mouse is over the component. */
   protected boolean _entered;
 
   /** The runnable that updates the frame. */
