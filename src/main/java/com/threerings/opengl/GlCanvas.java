@@ -43,6 +43,9 @@ import javax.swing.event.MouseInputAdapter;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.awt.AWTGLCanvas;
 import org.lwjgl.opengl.awt.GLData;
+import org.lwjgl.system.Platform;
+
+import com.lucasluqui.spiralview.StableWin32GLCanvas;
 
 import static com.threerings.opengl.Log.log;
 
@@ -52,8 +55,9 @@ import static com.threerings.opengl.Log.log;
  *
  * <p>spiralview: a copy of clyde 1.2.1's canvas that holds the drawing surface only while drawing a
  * frame. clyde's keeps it locked between frames, and on Linux that lock is AWT's toolkit lock,
- * which starves AWT's X11 thread and makes the editors crawl. The changes from clyde's are marked
- * "spiralview".
+ * which starves AWT's X11 thread and makes the editors crawl. The context also stays current between
+ * frames, where clyde's attaches and detaches it twice for each one, which is suspected of slowing
+ * the editors down while Discord captures them. The changes from clyde's are marked "spiralview".
  */
 public class GlCanvas extends JPanel
 {
@@ -331,7 +335,14 @@ public class GlCanvas extends JPanel
    */
   protected class LockableGLCanvas extends AWTGLCanvas
   {
-    public LockableGLCanvas (GLData data) { super(data); }
+    public LockableGLCanvas (GLData data) {
+      super(data);
+      // spiralview: Windows can hand out a different device context for each frame, which is also
+      // suspected of slowing the editors down while Discord captures them, so stick to one
+      if (Platform.get() == Platform.WINDOWS) {
+        platformCanvas = new StableWin32GLCanvas();
+      }
+    }
     @Override public void initGL () {
       GL.createCapabilities();
       GlCanvas.this.didInit();
