@@ -191,8 +191,18 @@ public class ItemList extends JList<Object>
     return value instanceof KnightItem ? (KnightItem)value : null;
   }
 
+  /**
+   * Checks whether clicking an entry does something, rather than it being there to be read.
+   */
+  protected boolean isClickable (Object entry)
+  {
+    return true;
+  }
+
   protected void setHover (int index, boolean star)
   {
+    // (even if it's the same row, as the entries may have changed)
+    Clickable.showHand(this, index >= 0 && isClickable(_model.get(index)));
     if (index != _hoverIndex || star != _hoverStar) {
       _hoverIndex = index;
       _hoverStar = star;

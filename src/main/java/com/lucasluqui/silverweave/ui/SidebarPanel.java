@@ -7,6 +7,8 @@ import java.awt.Cursor;
 import java.awt.Font;
 import java.awt.GridBagLayout;
 import java.awt.Rectangle;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -344,6 +346,17 @@ public class SidebarPanel extends JPanel
     _tabs.setFont(Theme.sideFont(10.5f, Font.BOLD));
     _tabs.setFocusable(false);
     _tabs.setBackground(Theme.SIDE_BACKGROUND);
+    // over the tabs themselves, not what's in them
+    MouseAdapter hand = new MouseAdapter() {
+      @Override public void mouseMoved (MouseEvent e) {
+        Clickable.showHand(_tabs, _tabs.indexAtLocation(e.getX(), e.getY()) >= 0);
+      }
+      @Override public void mouseExited (MouseEvent e) {
+        Clickable.showHand(_tabs, false);
+      }
+    };
+    _tabs.addMouseListener(hand);
+    _tabs.addMouseMotionListener(hand);
     _tabs.addTab("Equipment", scroll(gear));
     _tabs.addTab("Style Kit", scroll(_style));
     _savedPanel = new SavedPanel(_saved, _icons, _actions::saveKnight, _actions::loadKnight);

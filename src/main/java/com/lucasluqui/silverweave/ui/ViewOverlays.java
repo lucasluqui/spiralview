@@ -329,6 +329,8 @@ public class ViewOverlays
     updateHover(e);
     if (_hover != null) {
       forward(e, _hover, _hoverOverlay);
+      // which may have changed its cursor for the part of it the pointer is now on
+      updateCursor();
       e.consume();
     }
   }

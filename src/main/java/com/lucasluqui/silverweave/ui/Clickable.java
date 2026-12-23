@@ -1,6 +1,7 @@
 package com.lucasluqui.silverweave.ui;
 
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.function.Consumer;
@@ -49,6 +50,14 @@ public final class Clickable
       protected boolean _armed;
     };
     component.addMouseListener(adapter);
+  }
+
+  /**
+   * Shows the hand cursor over a component.
+   */
+  public static void showHand (Component component, boolean hand)
+  {
+    component.setCursor(hand ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : null);
   }
 
   private Clickable () { }

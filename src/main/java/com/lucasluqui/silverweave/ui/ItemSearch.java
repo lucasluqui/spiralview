@@ -173,7 +173,11 @@ public class ItemSearch
     pill.add(bar, BorderLayout.CENTER);
 
     // the matching items
-    _list = new ItemList(icons, null, ICON_SIZE, null);
+    _list = new ItemList(icons, null, ICON_SIZE, null) {
+      @Override protected boolean isClickable (Object entry) {
+        return isPickable(entry);
+      }
+    };
     _list.setDetails(ItemSearch::describe);
     _list.setFocusable(false);
     _list.setVisibleRowCount(VISIBLE_ROWS);

@@ -265,6 +265,7 @@ public class AnimationPanel
   {
     if (index != _hoverIndex) {
       _hoverIndex = index;
+      Clickable.showHand(_list, index >= 0);
       _list.repaint();
     }
   }

@@ -212,6 +212,7 @@ public class ItemPicker extends JPanel
         JToggleButton chip = new JToggleButton(category == null ? "All" : category);
         chip.setFont(Theme.sideFont(9.5f, Font.BOLD));
         chip.setFocusable(false);
+        Clickable.showHand(chip, true);
         chip.setForeground(Theme.SIDE_DESCRIPTION);
         chip.setBackground(Theme.SIDE_CARD);
         chip.setMargin(new Insets(3, 10, 3, 10));

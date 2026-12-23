@@ -250,6 +250,7 @@ public class EnvironmentPanel extends JPanel
   {
     if (index != _hoverIndex) {
       _hoverIndex = index;
+      Clickable.showHand(_list, index >= 0);
       _list.repaint();
     }
   }
