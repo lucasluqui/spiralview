@@ -112,6 +112,15 @@ public class OverlayButton extends JComponent
     repaint();
   }
 
+  /**
+   * Sets whether the button is shown as switched on, for those that turn something on and off.
+   */
+  public void setSelected (boolean selected)
+  {
+    _selected = selected;
+    repaint();
+  }
+
   public void setGlyph (Consumer<Graphics2D> glyph)
   {
     if (glyph == _glyph) {
@@ -175,8 +184,9 @@ public class OverlayButton extends JComponent
   {
     Graphics2D g2 = Theme.smooth(g);
     boolean active = isEnabled() && (_hover || _pressed);
-    if (active || _restingColor != null) {
-      g2.setColor(!active ? _restingColor : (_pressed ? Theme.SELECTION : Theme.SURFACE_HOVER));
+    Color resting = _selected ? Theme.SELECTION : _restingColor;
+    if (active || resting != null) {
+      g2.setColor(!active ? resting : (_pressed ? Theme.SELECTION : Theme.SURFACE_HOVER));
       if (_text == null) {
         int size = Math.min(getWidth(), getHeight()) - 4;
         g2.fillOval((getWidth() - size) / 2, (getHeight() - size) / 2, size, size);
@@ -185,7 +195,7 @@ public class OverlayButton extends JComponent
         g2.fillRoundRect(2, 2, getWidth() - 4, height, height, height);
       }
     }
-    g2.setColor(!isEnabled() ? Theme.MUTED : (active ? _hoverColor : IDLE));
+    g2.setColor(!isEnabled() ? Theme.MUTED : (_selected ? Theme.ACCENT : (active ? _hoverColor : IDLE)));
     g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 
     if (_text == null) {
@@ -225,5 +235,5 @@ public class OverlayButton extends JComponent
   protected Color _hoverColor = Theme.TEXT;
   protected Color _restingColor;
   protected String _text;
-  protected boolean _hover, _pressed;
+  protected boolean _hover, _pressed, _selected;
 }

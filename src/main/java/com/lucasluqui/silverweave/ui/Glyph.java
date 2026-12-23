@@ -18,7 +18,7 @@ import javax.swing.Icon;
  */
 public enum Glyph
 {
-  ROTATE_LEFT, ROTATE_RIGHT, ZOOM_IN, ZOOM_OUT, RESET,
+  ROTATE_LEFT, ROTATE_RIGHT, ZOOM_IN, ZOOM_OUT, RESET, MICROWAVE,
   IMPORT, SHARE, SAVE, RANDOMIZE, CLEAR,
   PLAY, STOP, COPY, CHECK, STAR, STAR_FILLED, RENAME, SEARCH, BLOCKED, WARNING, LOCKED, UNLOCKED,
   SOUND, MUTED,
@@ -46,6 +46,13 @@ public enum Glyph
       case RESET:
         g.drawOval(-6, -6, 12, 12);
         g.fillOval(-2, -2, 4, 4);
+        break;
+      case MICROWAVE:
+        g.draw(new RoundRectangle2D.Double(-7.5, -5.5, 15, 11, 3, 3));
+        g.draw(new RoundRectangle2D.Double(-4.75, -2.75, 6.5, 5.5, 1, 1));
+        for (int ii = -1; ii <= 1; ii++) {
+          g.fill(new Ellipse2D.Double(3.7, ii * 2.6 - 0.8, 1.6, 1.6));
+        }
         break;
       case IMPORT:
       case SHARE:

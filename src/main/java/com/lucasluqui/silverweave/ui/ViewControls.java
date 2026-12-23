@@ -6,12 +6,13 @@ import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 
 /**
- * Buttons floating over the bottom of the 3D view to rotate and zoom the camera.
+ * Buttons floating over the bottom of the 3D view to rotate, zoom the camera, and to spin the
+ * knight.
  */
 public class ViewControls
 {
   /**
-   * What the buttons do to the camera.
+   * What the buttons do to the view.
    */
   public interface Camera
   {
@@ -23,6 +24,9 @@ public class ViewControls
 
     /** Returns the camera to its starting position. */
     void reset ();
+
+    /** Starts or stops slowly spinning the knight. */
+    void setMicrowave (boolean on);
   }
 
   /**
@@ -37,6 +41,13 @@ public class ViewControls
     bar.add(new OverlayButton(Glyph.ZOOM_OUT::paint, "Zoom out", true,
       () -> camera.zoom(ZOOM_STEP)));
     bar.add(new OverlayButton(Glyph.RESET::paint, "Reset view", false, camera::reset));
+    _microwaveButton = new OverlayButton(Glyph.MICROWAVE::paint,
+      "Microwave", false, () -> {
+        _microwave = !_microwave;
+        _microwaveButton.setSelected(_microwave);
+        camera.setMicrowave(_microwave);
+      });
+    bar.add(_microwaveButton);
     bar.add(new OverlayButton(Glyph.ZOOM_IN::paint, "Zoom in", true,
       () -> camera.zoom(-ZOOM_STEP)));
     bar.add(new OverlayButton(Glyph.ROTATE_RIGHT::paint, "Rotate right", true,
@@ -61,4 +72,6 @@ public class ViewControls
   protected static final float ROTATE_STEP = 0.06f, ZOOM_STEP = 0.35f;
 
   protected final Overlay _overlay;
+  protected OverlayButton _microwaveButton;
+  protected boolean _microwave;
 }

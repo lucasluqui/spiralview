@@ -58,7 +58,10 @@ import com.threerings.config.Parameter;
 import com.threerings.export.BinaryImporter;
 import com.threerings.math.Box;
 import com.threerings.math.FloatMath;
+import com.threerings.math.Quaternion;
 import com.threerings.math.SphereCoords;
+import com.threerings.math.Transform3D;
+import com.threerings.math.Vector3f;
 import com.threerings.media.image.ColorPository;
 import com.threerings.opengl.camera.CameraHandler;
 import com.threerings.opengl.camera.MouseOrbiter;
@@ -573,6 +576,12 @@ public class SilverweaveTool extends ModelTool
       }
       @Override public void reset () {
         resetCamera();
+        _facingFront = true;
+      }
+      @Override public void setMicrowave (boolean on) {
+        // the knight stays as it's turned when stopped, until the view is reset
+        _microwave = on;
+        _facingFront = false;
       }
     });
     _viewControls.show();
@@ -994,11 +1003,15 @@ public class SilverweaveTool extends ModelTool
   {
     OrbitCameraHandler camhand = (OrbitCameraHandler)_camhand;
     KnightItem knightHeight = _loadout.get(Slot.HEIGHT);
-    Box bounds = _model.getBounds();
-    boolean measured = bounds != null && !bounds.isEmpty();
     if (_framedOnBounds && knightHeight == _framedHeight) {
       return;
     }
+    // measured facing front, as the bounds grow and shrink as the knight turns
+    float angle = _knightAngle;
+    setKnightAngle(0f);
+    Box bounds = new Box(_model.getBounds());
+    setKnightAngle(angle);
+    boolean measured = !bounds.isEmpty();
     _framedOnBounds = measured;
     _framedHeight = knightHeight;
     float height = DEFAULT_KNIGHT_SIZE / 2f, size = DEFAULT_KNIGHT_SIZE;
@@ -1031,6 +1044,33 @@ public class SilverweaveTool extends ModelTool
     _easeDistance = _defaultCoords.distance - coords.distance;
   }
 
+  /**
+   * Spins the knight in "microwave" mode, or eases it back to facing front after a reset.
+   */
+  protected void turnKnight (float elapsed)
+  {
+    if (_microwave) {
+      setKnightAngle(FloatMath.normalizeAngle(_knightAngle + MICROWAVE_SPEED * elapsed));
+    } else if (_facingFront && _knightAngle != 0f) {
+      float share = 1f - FloatMath.exp(-CAMERA_EASING * elapsed);
+      setKnightAngle(_knightAngle - settle(_knightAngle, share, 0.0005f));
+    }
+  }
+
+  /**
+   * Turns the knight on the spot.
+   *
+   * @param angle the angle from facing front, in radians.
+   */
+  protected void setKnightAngle (float angle)
+  {
+    if (angle != _knightAngle) {
+      _knightAngle = angle;
+      _model.setLocalTransform(new Transform3D(
+        new Vector3f(), new Quaternion().fromAngleAxis(angle, Vector3f.UNIT_Z)));
+    }
+  }
+
   @Override
   protected void compositeView ()
   {
@@ -1046,6 +1086,7 @@ public class SilverweaveTool extends ModelTool
   {
     _frameLimiter.frameStarted();
     easeCamera(elapsed);
+    turnKnight(elapsed);
     super.updateView(elapsed);
   }
 
@@ -1191,6 +1232,15 @@ public class SilverweaveTool extends ModelTool
 
   /** How quickly the camera catches up with the view controls: the higher, the snappier. */
   protected static final float CAMERA_EASING = 14f;
+
+  /** Whether the knight is spinning, and whether it's to go back to facing front otherwise. */
+  protected boolean _microwave, _facingFront;
+
+  /** How far the knight is turned from facing front, in radians. */
+  protected float _knightAngle;
+
+  /** How fast the knight spins in microwave mode, in radians per second: a turn takes 12. */
+  protected static final float MICROWAVE_SPEED = FloatMath.TWO_PI / 12f;
 
   /** The layer the panels over the view are drawn in. */
   protected ViewOverlays _overlays;
