@@ -576,12 +576,13 @@ public class SilverweaveTool extends ModelTool
       }
       @Override public void reset () {
         resetCamera();
-        _facingFront = true;
       }
       @Override public void setMicrowave (boolean on) {
-        // the knight stays as it's turned when stopped, until the view is reset
         _microwave = on;
-        _facingFront = false;
+        if (!on) {
+          // the knight turns back to the front by itself
+          resetCamera();
+        }
       }
     });
     _viewControls.show();
@@ -1045,13 +1046,13 @@ public class SilverweaveTool extends ModelTool
   }
 
   /**
-   * Spins the knight in "microwave" mode, or eases it back to facing front after a reset.
+   * Spins the knight in "microwave" mode, or eases it back to facing front once that's off.
    */
   protected void turnKnight (float elapsed)
   {
     if (_microwave) {
       setKnightAngle(FloatMath.normalizeAngle(_knightAngle + MICROWAVE_SPEED * elapsed));
-    } else if (_facingFront && _knightAngle != 0f) {
+    } else if (_knightAngle != 0f) {
       float share = 1f - FloatMath.exp(-CAMERA_EASING * elapsed);
       setKnightAngle(_knightAngle - settle(_knightAngle, share, 0.0005f));
     }
@@ -1233,8 +1234,8 @@ public class SilverweaveTool extends ModelTool
   /** How quickly the camera catches up with the view controls: the higher, the snappier. */
   protected static final float CAMERA_EASING = 14f;
 
-  /** Whether the knight is spinning, and whether it's to go back to facing front otherwise. */
-  protected boolean _microwave, _facingFront;
+  /** Whether the knight is spinning. */
+  protected boolean _microwave;
 
   /** How far the knight is turned from facing front, in radians. */
   protected float _knightAngle;

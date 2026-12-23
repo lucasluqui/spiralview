@@ -39,7 +39,7 @@ public final class KnightModel
     }
     ModelConfig config = (ModelConfig)loaded;
     ModelConfig.Implementation impl = config.implementation;
-    if (impl instanceof ArticulatedConfig && addWeaponPoses((ArticulatedConfig)impl)) {
+    if (impl instanceof ArticulatedConfig && addWeaponAnimations((ArticulatedConfig)impl)) {
       config.wasUpdated();
     }
     if (!(impl instanceof ArticulatedConfig) || impl instanceof SteppingConfig ||
@@ -70,24 +70,26 @@ public final class KnightModel
   }
 
   /**
-   * Adds the weapon holding poses, which the knight model used here doesn't map.
+   * Adds the animations for holding weapons, which the knight model used here doesn't map.
    *
    * @return whether any were added.
    */
-  protected static boolean addWeaponPoses (ArticulatedConfig impl)
+  protected static boolean addWeaponAnimations (ArticulatedConfig impl)
   {
     List<ArticulatedConfig.AnimationMapping> mappings = new ArrayList<>(
       Arrays.asList(impl.animationMappings));
+    List<String> names = new ArrayList<>(Arrays.asList(WEAPON_POSES));
+    names.add(HANDS_CLOSED);
     boolean added = false;
-    for (String pose : WEAPON_POSES) {
+    for (String name : names) {
       boolean present = false;
       for (ArticulatedConfig.AnimationMapping mapping : mappings) {
-        present |= pose.equals(mapping.name);
+        present |= name.equals(mapping.name);
       }
       if (!present) {
         ArticulatedConfig.AnimationMapping mapping = new ArticulatedConfig.AnimationMapping();
-        mapping.name = pose;
-        mapping.animation = new ConfigReference<>("character/pc/" + pose + ".dat");
+        mapping.name = name;
+        mapping.animation = new ConfigReference<>("character/pc/" + name + ".dat");
         mappings.add(mapping);
         added = true;
       }
@@ -96,6 +98,24 @@ public final class KnightModel
       impl.animationMappings = mappings.toArray(new ArticulatedConfig.AnimationMapping[0]);
     }
     return added;
+  }
+
+  /**
+   * Has every knight made from a prepared config keep its hands closed, for when it's holding a
+   * weapon with nothing to start the animation.
+   */
+  public static void keepHandsClosed (ModelConfig config)
+  {
+    if (config == null || !(config.implementation instanceof ArticulatedConfig)) {
+      return;
+    }
+    for (ArticulatedConfig.AnimationMapping mapping :
+        ((ArticulatedConfig)config.implementation).animationMappings) {
+      if (HANDS_CLOSED.equals(mapping.name)) {
+        mapping.startAutomatically = true;
+        config.wasUpdated();
+      }
+    }
   }
 
   /**
@@ -184,11 +204,18 @@ public final class KnightModel
   public static final String SWORD_POSE = "ready_sword", HANDGUN_POSE = "ready_pistol",
     BOMB_POSE = "ready_bomb";
 
+  /**
+   * The animation that clenches the hands around a weapon. It only moves the fingers, on top of
+   * whatever else is playing.
+   */
+  public static final String HANDS_CLOSED = "hands_closed";
+
   protected static final String[] WEAPON_POSES = { SWORD_POSE, HANDGUN_POSE, BOMB_POSE };
 
   /** Animations the user doesn't get to play with. */
   protected static final Set<String> HIDDEN_ANIMATIONS = Set.of(
-    "idle", "idle 001", "height adjust", SWORD_POSE, HANDGUN_POSE, BOMB_POSE);
+    "idle", "idle 001", "height adjust", SWORD_POSE, HANDGUN_POSE, BOMB_POSE,
+    HANDS_CLOSED);
 
   /** The names shown for the knight's animations, where tidying up their own isn't enough. */
   protected static final Map<String, String> ANIMATION_LABELS = Map.ofEntries(

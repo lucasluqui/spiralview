@@ -42,6 +42,12 @@ public class KnightAnimator
     if (_pose != null) {
       stop(find(BASE_IDLE));
     }
+    Animation hands = find(KnightModel.HANDS_CLOSED);
+    if (weapon == null) {
+      stop(hands);
+    } else if (hands != null && !hands.isPlaying()) {
+      hands.start();
+    }
     _fidget = null;
     restartCountdown();
     tick();

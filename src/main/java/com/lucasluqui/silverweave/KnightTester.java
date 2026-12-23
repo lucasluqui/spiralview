@@ -471,6 +471,9 @@ public class KnightTester extends TudeyTool
     _entered = true;
     try {
       _knightModel = KnightModel.prepare(_cfgmgr, SilverweaveTool.KNIGHT_MODEL);
+      if (_knight.getArguments().get("Weapon") != null) {
+        KnightModel.keepHandsClosed(_knightModel);
+      }
       applyKnight(_knight);
       TudeySceneModel scene = readScene();
       scene.init(_cfgmgr);
